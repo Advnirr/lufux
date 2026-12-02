@@ -85,7 +85,7 @@ class Picking(unittest.TestCase):
         self.assertEqual(i18n.language(), "ru")
 
     def test_language_comes_first(self):
-        with self.env(LANGUAGE="de:ru", LANG="en_US.UTF-8"):
+        with self.env(LANGUAGE="zz:ru", LANG="en_US.UTF-8"):
             i18n.set_language()
         self.assertEqual(i18n.language(), "ru")
 

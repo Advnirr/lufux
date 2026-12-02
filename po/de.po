@@ -1,0 +1,513 @@
+# German translations for lufux package.
+# Copyright (C) 2026 THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the lufux package.
+# Martin Butz butzmartin02@gmail.com, 2026.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: lufux\n"
+"Report-Msgid-Bugs-To: https://github.com/Advnirr/lufux/issues\n"
+"POT-Creation-Date: 2026-10-31 11:14+0300\n"
+"PO-Revision-Date: 2026-12-01 13:44+0100\n"
+"Last-Translator: Martin Butz butzmartin02@gmail.com\n"
+"Language-Team: German\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: main.py
+msgid "About"
+msgstr "Über"
+
+#: main.py
+msgid "Next"
+msgstr "Weiter"
+
+#: main.py
+msgid "Back"
+msgstr "Zurück"
+
+#: main.py
+msgid "Start Flashing"
+msgstr "Schreiben starten"
+
+#: main.py
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#: main.py
+msgid "Yes, wipe it"
+msgstr "Ja, löschen"
+
+#: main.py
+msgid "Done"
+msgstr "Fertig"
+
+#: main.py
+msgid "Drop to choose the image"
+msgstr "Ablegen, um das Abbild auszuwählen"
+
+#: main.py
+msgid "Image written"
+msgstr "Abbild geschrieben"
+
+#: main.py
+msgid "Writing failed"
+msgstr "Schreiben fehlgeschlagen"
+
+#: main.py
+#, python-brace-format
+msgid "{name} on {dev}"
+msgstr "{name} auf {dev}"
+
+#: main.py
+msgid "Step 1: Select Drive"
+msgstr "Schritt 1: Laufwerk auswählen"
+
+#: main.py
+msgid "Step 2: Select ISO"
+msgstr "Schritt 2: ISO auswählen"
+
+#: main.py
+msgid "Step 3: Summary"
+msgstr "Schritt 3: Zusammenfassung"
+
+#: main.py
+msgid "No drives found"
+msgstr "Keine Laufwerke gefunden"
+
+#: main.py
+msgid "Select a drive"
+msgstr "Laufwerk auswählen"
+
+#: main.py
+msgid "Select ISO Image"
+msgstr "ISO-Abbild auswählen"
+
+#: main.py
+msgid "No ISO selected"
+msgstr "Keine ISO ausgewählt"
+
+#: main.py
+msgid "OS Type:"
+msgstr "Betriebssystemtyp:"
+
+#: main.py
+msgid "Windows edition:"
+msgstr "Windows-Edition:"
+
+#: main.py
+msgid "Reading the image..."
+msgstr "Abbild wird gelesen..."
+
+#: main.py
+msgid "Windows"
+msgstr "Windows"
+
+#: main.py
+msgid "Linux / Isohybrid"
+msgstr "Linux / Isohybrid"
+
+#: main.py
+msgid "Unknown / Other"
+msgstr "Unbekannt / Andere"
+
+#: main.py
+msgid "Partition Scheme (for Windows):"
+msgstr "Partitionsschema (für Windows):"
+
+#: main.py
+msgid "GPT (UEFI / FAT32)"
+msgstr "GPT (UEFI / FAT32)"
+
+#: main.py
+msgid "MBR (Legacy BIOS / NTFS)"
+msgstr "MBR (Legacy-BIOS / NTFS)"
+
+#: main.py
+msgid "Windows To Go (bootable Windows on USB)"
+msgstr "Windows To Go (startfähiges Windows auf USB)"
+
+#: main.py
+msgid "Windows To Go (GPT / UEFI)"
+msgstr "Windows To Go (GPT / UEFI)"
+
+#: main.py
+msgid "Target Drive"
+msgstr "Ziellaufwerk"
+
+#: main.py
+msgid "Selected ISO"
+msgstr "Ausgewählte ISO"
+
+#: main.py
+msgid "Detected OS"
+msgstr "Erkanntes Betriebssystem"
+
+#: main.py
+msgid "Partition Scheme"
+msgstr "Partitionsschema"
+
+#: main.py
+msgid "Edition"
+msgstr "Edition"
+
+#: main.py
+msgid "Verify after writing"
+msgstr "Nach dem Schreiben überprüfen"
+
+#: main.py
+msgid "Compare the drive with the image"
+msgstr "Laufwerk mit dem Abbild vergleichen"
+
+#: main.py
+#, python-brace-format
+msgid "{pct}% · {speed} MB/s · {eta} left"
+msgstr "{pct}% · {speed} MB/s · noch {eta}"
+
+#: main.py
+msgid "Warning!"
+msgstr "Warnung!"
+
+#: main.py
+#, python-brace-format
+msgid ""
+"All data on drive\n"
+"<b>{dev}</b>\n"
+"will be PERMANENTLY DESTROYED.\n"
+"\n"
+"Continue?"
+msgstr ""
+"Alle Daten auf dem Laufwerk\n"
+"<b>{dev}</b>\n"
+"werden DAUERHAFT GELÖSCHT.\n"
+"\n"
+"Fortfahren?"
+
+#: main.py
+msgid "Final Warning"
+msgstr "Letzte Warnung"
+
+#: main.py
+msgid "Are you absolutely sure? This action cannot be undone."
+msgstr "Sind Sie sich absolut sicher? Diese Aktion kann nicht rückgängig gemacht werden."
+
+#: main.py
+msgid "Flashing completed successfully"
+msgstr "Schreibvorgang erfolgreich abgeschlossen"
+
+#: main.py
+msgid "Canceled by user"
+msgstr "Vom Benutzer abgebrochen"
+
+#: main.py
+msgid "Critical Error:"
+msgstr "Kritischer Fehler:"
+
+#: main.py
+msgid "Initialization... Waiting to start.\n"
+msgstr "Initialisierung... Warte auf Start.\n"
+
+#: main.py
+msgid "Interrupt flashing progress?"
+msgstr "Schreibvorgang unterbrechen?"
+
+#: main.py
+msgid ""
+"The image writing process is still ongoing. Are you sure you want to "
+"interrupt it? The drive will be unbootable."
+msgstr ""
+"Der Schreibvorgang läuft noch. Möchten Sie ihn wirklich unterbrechen? Das "
+"Laufwerk wird dadurch nicht startfähig sein."
+
+#: main.py
+msgid "Yes, interrupt"
+msgstr "Ja, unterbrechen"
+
+#: main.py
+msgid "Interrupted by user"
+msgstr "Vom Benutzer unterbrochen"
+
+#: main.py
+msgid "Stopping the flashing process..."
+msgstr "Schreibvorgang wird gestoppt..."
+
+#: main.py
+#, python-brace-format
+msgid "Stopping: {mb} MB left to write"
+msgstr "Wird gestoppt: noch {mb} MB zu schreiben"
+
+#: main.py
+msgid ""
+"Lufux can close once stopping is over. Otherwise the image stays mounted."
+msgstr ""
+"Lufux kann geschlossen werden, sobald der Stoppvorgang beendet ist. "
+"Andernfalls bleibt das Abbild eingehängt."
+
+#: main.py
+msgid "Restart"
+msgstr "Neu starten"
+
+#: main.py
+msgid "Close Program"
+msgstr "Programm schließen"
+
+#: main.py
+msgid "Close"
+msgstr "Schließen"
+
+#: main.py
+msgid "Settings"
+msgstr "Einstellungen"
+
+#: main.py
+msgid "Theme"
+msgstr "Design"
+
+#: main.py
+msgid "System"
+msgstr "System"
+
+#: main.py
+msgid "Light"
+msgstr "Hell"
+
+#: main.py
+msgid "Dark"
+msgstr "Dunkel"
+
+#: main.py
+msgid "Language"
+msgstr "Sprache"
+
+#: main.py
+msgid "Language Change"
+msgstr "Sprachänderung"
+
+#: main.py
+msgid "The new language will be applied after restarting the application."
+msgstr "Die neue Sprache wird nach einem Neustart der Anwendung übernommen."
+
+#: main.py
+msgid "Missing Dependencies"
+msgstr "Fehlende Abhängigkeiten"
+
+#: main.py
+#, python-brace-format
+msgid ""
+"The following system packages are required:\n"
+"<b>{deps}</b>\n"
+"\n"
+"Detected distribution: <b>{distro}</b>\n"
+"Install them now?"
+msgstr ""
+"Folgende Systempakete werden benötigt:\n"
+"<b>{deps}</b>\n"
+"\n"
+"Erkannte Distribution: <b>{distro}</b>\n"
+"Jetzt installieren?"
+
+#: main.py
+#, python-brace-format
+msgid ""
+"Missing packages: <b>{deps}</b>\n"
+"Please install them manually using your package manager."
+msgstr ""
+"Fehlende Pakete: <b>{deps}</b>\n"
+"Bitte installieren Sie diese manuell über Ihre Paketverwaltung."
+
+#: main.py
+msgid "Install"
+msgstr "Installieren"
+
+#: main.py
+msgid ""
+"Lufux cannot open the image from this folder. Move it to your home folder."
+msgstr ""
+"Lufux kann das Abbild aus diesem Ordner nicht öffnen. Verschieben Sie es in "
+"Ihren persönlichen Ordner."
+
+#: main.py
+msgid "This drive is too slow"
+msgstr "Dieses Laufwerk ist zu langsam"
+
+#: main.py
+#, python-brace-format
+msgid ""
+"Measured on this drive:\n"
+"• sequential write — <b>{seq} MB/s</b>\n"
+"• random 4 KB write — <b>{iops} ops/s</b>\n"
+"\n"
+"That is low; the bar is {min_seq} MB/s and {min_iops} ops/s. Windows will be "
+"running off this drive, and at that speed it boots in hours and stalls on "
+"almost anything you do.\n"
+"\n"
+"Writing takes hours either way. The drive is already erased, so cancelling "
+"leaves it empty."
+msgstr ""
+"Auf diesem Laufwerk gemessen:\n"
+"• sequenzielles Schreiben — <b>{seq} MB/s</b>\n"
+"• zufälliges 4-KB-Schreiben — <b>{iops} ops/s</b>\n"
+"\n"
+"Das ist gering; der Richtwert liegt bei {min_seq} MB/s und {min_iops} ops/s. "
+"Windows wird von diesem Laufwerk ausgeführt und benötigt bei dieser "
+"Geschwindigkeit Stunden zum Starten und stockt bei fast jeder Aktion.\n"
+"\n"
+"Das Schreiben dauert so oder so Stunden. Das Laufwerk ist bereits gelöscht, "
+"ein Abbruch hinterlässt es also leer."
+
+#: main.py
+#, python-brace-format
+msgid "Drive speed: {seq} MB/s, {iops} ops/s — good enough"
+msgstr "Laufwerksgeschwindigkeit: {seq} MB/s, {iops} ops/s — ausreichend"
+
+#: main.py
+#, python-brace-format
+msgid "Drive speed: {seq} MB/s, {iops} ops/s — too low"
+msgstr "Laufwerksgeschwindigkeit: {seq} MB/s, {iops} ops/s — zu gering"
+
+#: main.py
+msgid "Continue anyway"
+msgstr "Trotzdem fortfahren"
+
+#: main.py
+msgid "Flashing cancelled: the drive is too slow"
+msgstr "Schreibvorgang abgebrochen: Das Laufwerk ist zu langsam"
+
+#: main.py
+msgid "The image will not fit"
+msgstr "Das Abbild passt nicht auf das Laufwerk"
+
+#: main.py
+#, python-brace-format
+msgid ""
+"Writing this needs <b>{needed}</b> and the drive holds <b>{size}</b>.\n"
+"\n"
+"Use a larger drive, or pick a smaller edition."
+msgstr ""
+"Für das Schreiben werden <b>{needed}</b> benötigt, das Laufwerk fasst jedoch "
+"nur <b>{size}</b>.\n"
+"\n"
+"Verwenden Sie ein größeres Laufwerk oder wählen Sie eine kleinere Edition."
+
+#: main.py
+msgid "Almost nothing will be left free"
+msgstr "Es bleibt kaum freier Speicherplatz übrig"
+
+#: main.py
+#, python-brace-format
+msgid ""
+"About <b>{free}</b> would be free once the deployment finishes.\n"
+"\n"
+"Windows still has its first-run setup to get through, and it may not finish "
+"with that little room."
+msgstr ""
+"Nach Abschluss der Bereitstellung wären noch etwa <b>{free}</b> frei.\n"
+"\n"
+"Windows muss noch die Ersteinrichtung durchlaufen und kann diese mit so "
+"wenig Speicherplatz möglicherweise nicht abschließen."
+
+#: main.py
+#, python-brace-format
+msgid "Needs {needed}, the drive holds {size}"
+msgstr "Benötigt {needed}, das Laufwerk fasst {size}"
+
+#: main.py
+msgid "Code:"
+msgstr "Code:"
+
+#: main.py
+#, python-brace-format
+msgid "{dev} is another drive than the one chosen. Choose it again."
+msgstr ""
+"{dev} ist ein anderes Laufwerk als das ausgewählte. Bitte wählen Sie es "
+"erneut aus."
+
+#: main.py
+msgid "Flashing did not finish. The log has the details."
+msgstr ""
+"Der Schreibvorgang wurde nicht abgeschlossen. Details finden Sie im "
+"Protokoll."
+
+#: main.py
+msgid "Isohybrid (dd block copy)"
+msgstr "Isohybrid (dd-Blockkopie)"
+
+#: universal_logic.py
+msgid "Unmounting..."
+msgstr "Wird ausgehängt..."
+
+#: universal_logic.py
+msgid "Copying image..."
+msgstr "Abbild wird kopiert..."
+
+#: universal_logic.py windows_logic.py windows_togo_logic.py
+msgid "Syncing I/O (sync)..."
+msgstr "E/A wird synchronisiert (sync)..."
+
+#: universal_logic.py
+msgid "Verifying..."
+msgstr "Wird überprüft..."
+
+#: universal_logic.py
+msgid "The image was not written correctly"
+msgstr "Das Abbild wurde nicht korrekt geschrieben"
+
+#: windows_logic.py windows_togo_logic.py
+msgid "Preparing drive..."
+msgstr "Laufwerk wird vorbereitet..."
+
+#: windows_logic.py
+msgid "Copying base files..."
+msgstr "Basisdateien werden kopiert..."
+
+#: windows_logic.py
+msgid "Directly copying WIM..."
+msgstr "WIM wird direkt kopiert..."
+
+#: windows_logic.py
+msgid "Splitting WIM image..."
+msgstr "WIM-Abbild wird aufgeteilt..."
+
+#: windows_logic.py
+msgid "Converting to LZX (Solid archive)..."
+msgstr "Wird in LZX (Solid-Archiv) konvertiert..."
+
+#: windows_logic.py
+msgid "Installing the Legacy BIOS bootloader (GRUB)..."
+msgstr "Legacy-BIOS-Bootloader (GRUB) wird installiert..."
+
+#: windows_logic.py
+#, python-brace-format
+msgid "Not enough space in {dir} to repack the image"
+msgstr "Nicht genügend Speicherplatz in {dir}, um das Abbild neu zu packen"
+
+#: windows_togo_logic.py
+msgid "Creating partitions (ESP + Windows)..."
+msgstr "Partitionen werden erstellt (ESP + Windows)..."
+
+#: windows_togo_logic.py
+msgid "install.wim/install.esd not found in the image"
+msgstr "install.wim/install.esd wurde im Abbild nicht gefunden"
+
+#: windows_togo_logic.py
+msgid "The selected edition is not present in the image"
+msgstr "Die ausgewählte Edition ist im Abbild nicht vorhanden"
+
+#: windows_togo_logic.py
+msgid "bootmgfw.efi not found in the image"
+msgstr "bootmgfw.efi wurde im Abbild nicht gefunden"
+
+#: windows_togo_logic.py
+msgid "Measuring drive speed..."
+msgstr "Laufwerksgeschwindigkeit wird gemessen..."
+
+#: windows_togo_logic.py
+msgid "Deploying Windows to the drive (this takes a while)..."
+msgstr "Windows wird auf dem Laufwerk bereitgestellt (dies dauert eine Weile)..."
+
+#: windows_togo_logic.py
+msgid "Installing the UEFI bootloader..."
+msgstr "UEFI-Bootloader wird installiert..."
