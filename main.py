@@ -17,6 +17,11 @@ CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") 
 CONFIG_FILE = CONFIG_DIR / "config.json"
 
 DEFAULT_CONFIG = {"theme": 0, "lang": "", "verify": True}
+LANGUAGE_OPTIONS = (
+    ("en_US.UTF-8", "English"),
+    ("ru_RU.UTF-8", "Русский"),
+    ("de_DE.UTF-8", "Deutsch"),
+)
 
 # What a drive has to manage before Windows To Go is worth deploying onto it.
 # The random figure is the one that decides: a stick doing 8 MB/s sequentially
@@ -1012,12 +1017,14 @@ class LufuxWindow(Adw.ApplicationWindow):
         group.add(theme_row)
 
         lang_row = Adw.ComboRow(title=T["language"])
-        lang_model = Gtk.StringList.new(["English", "Русский"])
+        lang_model = Gtk.StringList.new([label for _, label in LANGUAGE_OPTIONS])
         lang_row.set_model(lang_model)
 
         # the saved choice can be ahead of the loaded one when it changed mid-flash
         current_lang = APP_CONFIG.get("lang") or i18n.language()
-        lang_row.set_selected(1 if current_lang.startswith('ru') else 0)
+        current_code = re.split(r"[_.@]", current_lang, maxsplit=1)[0]
+        codes = [locale.split("_", 1)[0] for locale, _ in LANGUAGE_OPTIONS]
+        lang_row.set_selected(codes.index(current_code) if current_code in codes else 0)
         lang_row.connect("notify::selected", self.on_lang_changed)
         group.add(lang_row)
 
@@ -1030,8 +1037,7 @@ class LufuxWindow(Adw.ApplicationWindow):
         self.apply_saved_theme()
 
     def on_lang_changed(self, combo, param):
-        idx = combo.get_selected()
-        new_lang = 'ru_RU.UTF-8' if idx == 1 else 'en_US.UTF-8'
+        new_lang = LANGUAGE_OPTIONS[combo.get_selected()][0]
 
         if APP_CONFIG.get("lang") != new_lang:
             APP_CONFIG["lang"] = new_lang

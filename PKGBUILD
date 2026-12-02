@@ -9,7 +9,7 @@ depends=('python-gobject' 'gtk4' 'libadwaita' 'wimlib' 'dosfstools' 'ntfs-3g' 'u
 optdepends=('grub: boot MBR/NTFS Windows media on Legacy BIOS')
 makedepends=('git' 'gettext')
 source=("main.py" "i18n.py" "windows_logic.py" "windows_togo_logic.py" "bcd_logic.py" "speed_logic.py" "universal_logic.py" "deps_logic.py" "iso_logic.py" "udisks_logic.py" "io.github.Advnirr.Lufux.desktop" "io.github.Advnirr.Lufux.metainfo.xml" "lufux.svg")
-sha256sums=('4bd316043b62e409341f0fc6ecb26dbbeae3e2f63ec259f1e947c9663c8bdc1a'
+sha256sums=('b93ab12c39c7eae4e40ccace76e733c589917f388b6922dd4a52ca89dff2b7fd'
             '0cdc971ff809763d10225aa3878250990241438de6ea85bcebedd7fad26ceee2'
             '52480ccfc84e74f50cc76a1e1530db4c8d41cdfef8bedbab6f137c8a15c7b4d8'
             'a8cbb5e912672cc92db3afc3c414f642a805dbda5b70db8ce44c6c9583a232a2'
