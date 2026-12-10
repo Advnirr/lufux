@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lufux\n"
 "Report-Msgid-Bugs-To: https://github.com/Advnirr/lufux/issues\n"
-"POT-Creation-Date: 2026-10-31 11:14+0300\n"
+"POT-Creation-Date: 2026-12-10 15:10+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -84,6 +84,10 @@ msgstr ""
 
 #: main.py
 msgid "Select ISO Image"
+msgstr ""
+
+#: main.py
+msgid "ISO Images"
 msgstr ""
 
 #: main.py
@@ -250,6 +254,10 @@ msgid "Close"
 msgstr ""
 
 #: main.py
+msgid "View Log"
+msgstr ""
+
+#: main.py
 msgid "Settings"
 msgstr ""
 
@@ -371,11 +379,6 @@ msgid ""
 "\n"
 "Windows still has its first-run setup to get through, and it may not finish "
 "with that little room."
-msgstr ""
-
-#: main.py
-#, python-brace-format
-msgid "Needs {needed}, the drive holds {size}"
 msgstr ""
 
 #: main.py
