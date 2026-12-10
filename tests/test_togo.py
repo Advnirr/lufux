@@ -4,6 +4,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from contextlib import nullcontext
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -83,6 +84,29 @@ class InstallBoot(unittest.TestCase):
 
 
 class Preflight(unittest.TestCase):
+    def test_drive_replaced_during_boot_extraction_is_left_alone(self):
+        confirmed = object()
+        identity = [confirmed]
+
+        def extract_boot(*args):
+            identity[0] = object()
+            return "/efi"
+
+        with mock.patch.object(G, "_wimlib"), \
+             mock.patch.object(G, "bus"), \
+             mock.patch.object(G, "resolve", return_value="/block/sdb"), \
+             mock.patch.object(G, "mounted_iso", return_value=nullcontext("/iso")), \
+             mock.patch.object(G, "find_wim_image", return_value="/iso/install.wim"), \
+             mock.patch.object(G, "_extract_boot", side_effect=extract_boot), \
+             mock.patch.object(U, "drive_identity", side_effect=lambda dev: identity[0]), \
+             mock.patch.object(G, "unmount_all") as unmount_all, \
+             mock.patch.object(G, "call") as call:
+            with self.assertRaises(OSError):
+                G.write_windows_togo("/fake.iso", "/dev/sdb", mock.Mock(), mock.Mock(),
+                                     lambda: False, 1, mock.Mock(), expected_ident=confirmed)
+            unmount_all.assert_not_called()
+            call.assert_not_called()
+
     def test_invalid_img_index_raises_value_error(self):
         for bad in (0, -1):
             with self.subTest(img_index=bad), \

@@ -33,12 +33,11 @@ class Pkgbuild(unittest.TestCase):
             os.path.basename(p)
             for p in glob.glob(os.path.join(ROOT, "*.py"))
         }
-        expected |= {
-            os.path.relpath(p, ROOT)
-            for p in glob.glob(os.path.join(ROOT, "po", "*.po"))
-        }
-        expected.add("packaging/install.sh")
         self.assertEqual(expected - set(self.sources), set())
+
+    def test_makepkg_can_find_sources_in_the_checkout(self):
+        for source in self.sources:
+            self.assertEqual(source, os.path.basename(source))
 
 
 if __name__ == "__main__":

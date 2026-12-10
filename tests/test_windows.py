@@ -4,6 +4,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -214,6 +215,27 @@ class Fill(unittest.TestCase):
 
 
 class WriteWindows(unittest.TestCase):
+    def test_drive_replaced_during_iso_mount_is_left_alone(self):
+        confirmed = object()
+        identity = [confirmed]
+
+        @contextmanager
+        def mount_iso(_iso):
+            identity[0] = object()
+            yield "/iso"
+
+        with mock.patch.object(W, "bus"), \
+             mock.patch.object(W, "resolve", return_value="/block/sdb"), \
+             mock.patch.object(W, "mounted_iso", mount_iso), \
+             mock.patch.object(U, "drive_identity", side_effect=lambda dev: identity[0]), \
+             mock.patch.object(W, "unmount_all") as unmount_all, \
+             mock.patch.object(W, "make_volume") as make_volume:
+            with self.assertRaises(OSError):
+                W.write_windows("/fake.iso", "/dev/sdb", mock.Mock(), mock.Mock(),
+                                lambda: False, expected_ident=confirmed)
+            unmount_all.assert_not_called()
+            make_volume.assert_not_called()
+
     def test_mounts_iso_before_wiping_drive(self):
         with mock.patch.object(W, "bus"), \
              mock.patch.object(W, "resolve", return_value="/block/sdb"), \

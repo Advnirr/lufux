@@ -10,6 +10,8 @@ import time
 
 from gi.repository import Gio, GLib
 
+from i18n import _
+
 UDISKS = "org.freedesktop.UDisks2"
 MANAGER = "/org/freedesktop/UDisks2/Manager"
 BLOCK = "org.freedesktop.UDisks2.Block"
@@ -216,6 +218,11 @@ def drive_identity(dev):
         return None
 
 
+def require_drive(dev, expected_ident):
+    if expected_ident is None or drive_identity(dev) != expected_ident:
+        raise OSError(_("{dev} is another drive than the one chosen. Choose it again.").format(dev=dev))
+
+
 def device_size(dev):
     """The device's size in bytes, 0 when udisks does not know it."""
     try:
@@ -370,9 +377,6 @@ def mounted_iso(iso, interactive=True):
     loop = reply.unpack()[0]
     target = loop
     try:
-        with contextlib.suppress(GLib.Error):
-            call(conn, loop, "org.freedesktop.UDisks2.Loop", "SetAutoclear",
-                 GLib.Variant("(ba{sv})", (True, {})), "()", interactive=interactive)
         target = _wait_for_iso_fs(conn, loop)
         mnt = mount(conn, target, interactive=interactive)
         if not os.path.isdir(mnt):

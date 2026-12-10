@@ -1050,7 +1050,8 @@ class LufuxWindow(Adw.ApplicationWindow):
             verify = os_idx != 0 and self.sum_verify.get_active()
             self.worker = threading.Thread(
                 target=self.worker_thread,
-                args=(self.iso_path, self.selected_dev, os_idx, scheme, wtg, img_index, verify),
+                args=(self.iso_path, self.selected_dev, self.drive_ident, os_idx, scheme, wtg,
+                      img_index, verify),
                 daemon=True,
             )
             self.worker.start()
@@ -1363,13 +1364,13 @@ class LufuxWindow(Adw.ApplicationWindow):
 
     # --- Worker ---
 
-    def udisks_worker(self, write, iso, dev, *args, **kwargs):
+    def udisks_worker(self, write, iso, dev, confirmed_ident, *args, **kwargs):
         """Run a writer that goes through udisks, in this process."""
         started = [time.monotonic()]
         last_emit = [0.0]
         last_done = [0]
         phase = [None]
-        if self.drive_ident is None or drive_identity(dev) != self.drive_ident:
+        if confirmed_ident is None or drive_identity(dev) != confirmed_ident:
             self.is_flashing = False
             msg = T["drive_changed"].format(dev=dev)
             GLib.idle_add(self.append_log, f"{T['err_crit']} {msg}")
@@ -1431,16 +1432,17 @@ class LufuxWindow(Adw.ApplicationWindow):
         elif not self.speed_refused:
             GLib.idle_add(self.show_interrupted_error)
 
-    def worker_thread(self, iso, dev, os_idx, scheme, wtg, img_index=1, verify=False):
+    def worker_thread(self, iso, dev, confirmed_ident, os_idx, scheme, wtg, img_index=1, verify=False):
         if os_idx != 0:
-            self.udisks_worker(write_image, iso, dev, verify)
+            self.udisks_worker(write_image, iso, dev, confirmed_ident, verify)
         elif wtg:
             self.udisks_worker(
-                write_windows_togo, iso, dev, img_index, self.ask_speed,
-                expected_ident=self.drive_ident,
+                write_windows_togo, iso, dev, confirmed_ident, img_index, self.ask_speed,
+                expected_ident=confirmed_ident,
             )
         else:
-            self.udisks_worker(write_windows, iso, dev, scheme)
+            self.udisks_worker(write_windows, iso, dev, confirmed_ident, scheme,
+                               expected_ident=confirmed_ident)
 
     # --- Drive speed gate (Windows To Go only) ---
 

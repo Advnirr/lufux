@@ -12,7 +12,7 @@ from gi.repository import GLib
 import deps_logic
 from i18n import _
 from udisks_logic import (FILESYSTEM, NO_OPTIONS, bus, call, make_volume, mount,
-                          mounted_iso, open_device, resolve, unmount, unmount_all)
+                          mounted_iso, open_device, require_drive, resolve, unmount, unmount_all)
 
 def get_locale_dict():
     return {
@@ -331,7 +331,7 @@ def _install_bios_boot(conn, path, grub_images=None):
         os.close(fd)
 
 
-def write_windows(iso, dev, status, progress, stopped, scheme="gpt"):
+def write_windows(iso, dev, status, progress, stopped, scheme="gpt", *, expected_ident=None):
     """Windows installer media through udisks. False if stopped.
 
     gpt: FAT32 for UEFI. mbr: NTFS with GRUB for Legacy BIOS.
@@ -347,9 +347,11 @@ def write_windows(iso, dev, status, progress, stopped, scheme="gpt"):
             if stopped():
                 raise Stopped
             status(T["prep"])
+            require_drive(dev, expected_ident)
             unmount_all(conn, path)
             if stopped():
                 raise Stopped
+            require_drive(dev, expected_ident)
             part = make_volume(conn, path, scheme, "WINUSB")
             mounted = False
             try:
@@ -369,6 +371,7 @@ def write_windows(iso, dev, status, progress, stopped, scheme="gpt"):
             # last: closing the disk makes udev reread the partition table,
             # and the partition object goes away for a moment
             status(T["grub"])
+            require_drive(dev, expected_ident)
             _install_bios_boot(conn, path, grub_images)
         return True
     except Stopped:

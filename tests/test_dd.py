@@ -236,5 +236,36 @@ class Identity(unittest.TestCase):
         self.assertIsNone(self.identity({}))
 
 
+class MountedIso(unittest.TestCase):
+    def test_loop_is_deleted_on_normal_and_exceptional_exit(self):
+        loop = "/block/loop0"
+        for abort in (False, True):
+            with self.subTest(abort=abort), tempfile.NamedTemporaryFile() as iso, \
+                 tempfile.TemporaryDirectory() as mountpoint, \
+                 mock.patch.object(D, "bus"), \
+                 mock.patch.object(D, "call") as call, \
+                 mock.patch.object(D, "_wait_for_iso_fs", return_value=loop) as wait, \
+                 mock.patch.object(D, "mount", return_value=mountpoint) as mount, \
+                 mock.patch.object(D, "unmount") as unmount:
+                order = mock.Mock()
+                for name, operation in (("call", call), ("wait", wait),
+                                        ("mount", mount), ("unmount", unmount)):
+                    order.attach_mock(operation, name)
+                call.return_value = (mock.Mock(unpack=mock.Mock(return_value=(loop,))), None)
+                try:
+                    with D.mounted_iso(iso.name, interactive=False) as root:
+                        self.assertEqual(root, mountpoint)
+                        if abort:
+                            raise RuntimeError("consumer aborted")
+                except RuntimeError as err:
+                    self.assertTrue(abort)
+                    self.assertEqual(str(err), "consumer aborted")
+                self.assertEqual(
+                    [entry.args[3] if entry[0] == "call" else entry[0]
+                     for entry in order.mock_calls if entry[0] != "call().unpack"],
+                    ["LoopSetup", "wait", "mount", "unmount", "Delete"],
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

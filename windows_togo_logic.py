@@ -16,7 +16,7 @@ from bcd_logic import build_bcd, gpt_guids
 from i18n import _
 from speed_logic import measure_fd
 from udisks_logic import (BASIC_DATA, BLOCK, FILESYSTEM, NO_OPTIONS, PARTITION, bus, call,
-                          drive_identity, mount, mounted_iso, objects, open_device, resolve,
+                          mount, mounted_iso, objects, open_device, require_drive, resolve,
                           unmount, unmount_all)
 from windows_logic import SYNC_EVERY, Stopped, find_wim_image
 
@@ -351,24 +351,23 @@ def write_windows_togo(iso, dev, status, progress, stopped, img_index, ask_speed
                 raise Stopped
 
             status(T["prep"])
+            require_drive(dev, expected_ident)
             unmount_all(conn, path)
             if stopped():
                 raise Stopped
+            require_drive(dev, expected_ident)
             call(conn, path, BLOCK, "Format", GLib.Variant("(sa{sv})", ("empty", {})), "()")
 
             status(T["speed"])
+            require_drive(dev, expected_ident)
             speed = _speed_test(conn, path, stopped)
-            if speed:
-                if not ask_speed(*speed):
-                    return False
-                if stopped():
-                    raise Stopped
-                if expected_ident is not None and drive_identity(dev) != expected_ident:
-                    raise OSError("target drive changed")
-            elif stopped():
+            if speed and not ask_speed(*speed):
+                return False
+            if stopped():
                 raise Stopped
 
             status(T["part"])
+            require_drive(dev, expected_ident)
             call(conn, path, BLOCK, "Format", GLib.Variant("(sa{sv})", ("gpt", {})), "()")
             esp = _partition(conn, path, 1 << 20, ESP_SIZE, ESP_TYPE, "ESP", "vfat", "ESP")
             win = _partition(conn, path, (1 << 20) + ESP_SIZE, 0, BASIC_DATA, "Windows", "ntfs", "Windows")
