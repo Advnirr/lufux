@@ -4,6 +4,7 @@
   <name>Lufux</name>
   <summary>Create bootable USB drives</summary>
   <summary xml:lang="ru">Создание загрузочных флешек</summary>
+  <summary xml:lang="de">Bootfähige USB-Laufwerke für Windows und Linux erstellen</summary>
   <developer id="io.github.advnirr">
     <name>Mikhail Mlhcnn</name>
   </developer>
@@ -27,6 +28,7 @@
   </description>
 
   <launchable type="desktop-id">io.github.Advnirr.Lufux.desktop</launchable>
+  <translation type="gettext">lufux</translation>
 
   <url type="homepage">https://github.com/Advnirr/lufux</url>
   <url type="bugtracker">https://github.com/Advnirr/lufux/issues</url>
