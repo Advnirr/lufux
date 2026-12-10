@@ -13,7 +13,11 @@ guessed, and the whole store is checked by booting it: tools/wtg-bcd holds the
 harness that runs a real bootmgfw.efi against it under QEMU/OVMF.
 """
 
+import fcntl
 import struct
+import zlib
+
+BLKSSZGET = 0x1268
 
 HBIN_HEADER_SIZE = 32
 ROOT_FLAGS = 0x2C          # hive entry + compressed (ASCII) name
@@ -69,15 +73,21 @@ class HiveWriter:
         sd = (struct.pack("<BBHIIII", 1, 0, 0x8004, owner_at, group_at, 0, 20)
               + dacl + admins + system)
 
-        off = self.alloc(b"sk" + struct.pack("<HIIII", 0, 0, 0, 1, len(sd)) + sd)
+        off = self.alloc(b"sk" + struct.pack("<HIIII", 0, 0, 0, 0, len(sd)) + sd)
         self._patch(off, 0x04, "<II", off, off)      # flink/blink -> itself
         return off
 
     def value(self, name, vtype, data):
         nb = name.encode("latin1")
-        off = self.alloc(b"vk" + struct.pack(
-            "<HIIIHH", len(nb), len(data), 0, vtype, VK_ASCII_NAME, 0) + nb)
-        self._patch(off, 0x08, "<I", self.alloc(data))
+        if len(data) <= 4:
+            data_len = len(data) | 0x80000000
+            data_off = struct.unpack("<I", data.ljust(4, b"\x00"))[0]
+            off = self.alloc(b"vk" + struct.pack(
+                "<HIIIHH", len(nb), data_len, data_off, vtype, VK_ASCII_NAME, 0) + nb)
+        else:
+            off = self.alloc(b"vk" + struct.pack(
+                "<HIIIHH", len(nb), len(data), 0, vtype, VK_ASCII_NAME, 0) + nb)
+            self._patch(off, 0x08, "<I", self.alloc(data))
         return off, name, len(data)
 
     def key(self, name, sk_off, subkeys=(), values=(), root=False):
@@ -95,19 +105,21 @@ class HiveWriter:
             len(subkeys), 0, sk_list, 0xFFFFFFFF,
             len(values), v_list,
             sk_off, 0xFFFFFFFF,                  # security, class name
-            max((len(n) for _, n in subkeys), default=0), 0,
-            max((len(n) for _, n, _ in values), default=0),
+            max((len(n.encode("utf-16-le")) for _, n in subkeys), default=0), 0,
+            max((len(n.encode("utf-16-le")) for _, n, _ in values), default=0),
             max((d for _, _, d in values), default=0),
             0,                                   # work var
             len(nb), 0,
         ) + nb)
+        refcount, = struct.unpack_from("<I", self.buf, sk_off + 4 + 0x0C)
+        self._patch(sk_off, 0x0C, "<I", refcount + 1)
         for child, _ in subkeys:
             self._patch(child, 0x10, "<I", off)   # child's parent pointer
         return off, name
 
     def _subkey_list(self, entries):
         # "lf" leaf: (key offset, first four name characters), sorted by name
-        entries = sorted(entries, key=lambda e: e[1].lower())
+        entries = sorted(entries, key=lambda e: e[1].upper())
         body = struct.pack("<H", len(entries))
         for off, name in entries:
             body += struct.pack("<I", off) + name.encode("latin1")[:4].ljust(4, b"\x00")
@@ -128,10 +140,14 @@ class HiveWriter:
                          1, 3,            # major, minor
                          0, 1,            # file type (primary), format (direct)
                          root_off, len(hbins), 1)
-        head[0x30:0x30 + 64] = self.hive_name.encode("utf-16-le").ljust(64, b"\x00")[:64]
+        head[0x30:0x30 + 64] = self.hive_name.encode("utf-16-le")[:62].ljust(64, b"\x00")
         checksum = 0
         for i in range(0, 0x1FC, 4):
             checksum ^= struct.unpack_from("<I", head, i)[0]
+        if checksum == 0xFFFFFFFF:
+            checksum = 0xFFFFFFFE
+        elif checksum == 0:
+            checksum = 1
         struct.pack_into("<I", head, 0x1FC, checksum)
         return bytes(head) + bytes(hbins)
 
@@ -148,7 +164,6 @@ EL_DEVICE = "11000001"        # ApplicationDevice
 EL_PATH = "12000002"          # ApplicationPath
 EL_DESCRIPTION = "12000004"
 EL_LOCALE = "12000005"
-EL_INHERIT = "14000006"
 EL_DEFAULT = "23000003"
 EL_DISPLAYORDER = "24000001"
 EL_TIMEOUT = "25000004"
@@ -216,19 +231,50 @@ def gpt_guids(disk_path, partition_number):
     would have to be converted back. disk_path can also be an open fd.
     """
     with open(disk_path, "rb", closefd=not isinstance(disk_path, int)) as f:
-        for sector in (512, 4096):
+        sectors = []
+        try:
+            ssz, = struct.unpack("<I", fcntl.ioctl(f.fileno(), BLKSSZGET, b"\x00\x00\x00\x00"))
+            if ssz >= 512 and (ssz & (ssz - 1)) == 0:
+                sectors.append(ssz)
+        except OSError:
+            pass
+        for s in (512, 4096):
+            if s not in sectors:
+                sectors.append(s)
+
+        for sector in sectors:
             f.seek(sector)
             header = f.read(92)
-            if header[:8] == b"EFI PART":
-                break
+            if len(header) != 92 or header[:8] != b"EFI PART":
+                continue
+            header_size, expected_crc = struct.unpack_from("<II", header, 0x0C)
+            my_lba, = struct.unpack_from("<Q", header, 0x18)
+            if not (92 <= header_size <= sector) or my_lba != 1:
+                continue
+            if header_size > 92:
+                extra = f.read(header_size - 92)
+                if len(extra) != header_size - 92:
+                    continue
+                header_bytes = bytearray(header + extra)
+            else:
+                header_bytes = bytearray(header)
+            header_bytes[0x10:0x14] = b"\x00\x00\x00\x00"
+            if (zlib.crc32(header_bytes) & 0xFFFFFFFF) != expected_crc:
+                continue
+            break
         else:
             raise ValueError(f"no GPT header on {disk_path}")
+
         disk_guid = header[0x38:0x48]
         entry_lba, count, entry_size = struct.unpack("<QII", header[0x48:0x58])
+        if entry_size < 128:
+            raise ValueError(f"invalid GPT partition entry size {entry_size} on {disk_path}")
         if not 1 <= partition_number <= count:
             raise ValueError(f"no partition {partition_number} on {disk_path}")
         f.seek(entry_lba * sector + (partition_number - 1) * entry_size)
         entry = f.read(entry_size)
+    if len(entry) != entry_size or len(entry) < 32:
+        raise ValueError(f"truncated GPT partition entry {partition_number} on {disk_path}")
     if entry[:16] == b"\x00" * 16:
         raise ValueError(f"partition {partition_number} on {disk_path} is unused")
     return entry[16:32], disk_guid
@@ -239,8 +285,13 @@ def gpt_guids(disk_path, partition_number):
 WTG_ENTRY_GUID = "{a1b2c3d4-1111-4a2b-9c3d-4e5f60718293}"
 
 
-def build_bcd(partition_guid, disk_guid, description="Windows To Go", timeout=30):
-    """Return a complete BCD store pointing at one Windows partition."""
+def build_bcd_entries(entries, default_guid, description_bootmgr="Windows Boot Manager",
+                      timeout=30, bootmgr_device=None):
+    """Return a complete BCD store for one or more OS loader entries.
+
+    entries: iterable of (guid, description, device_blob, osdevice_blob) tuples.
+    """
+    entries = list(entries)
     w = HiveWriter("BCD")
     sk = w.security()
 
@@ -251,28 +302,28 @@ def build_bcd(partition_guid, disk_guid, description="Windows To Go", timeout=30
                for eid, vtype, data in elements]
         return w.key(guid, sk, subkeys=[desc, w.key("Elements", sk, subkeys=els)])
 
-    device = device_partition(partition_guid, disk_guid)
     objects = [
-        obj(WTG_ENTRY_GUID, TYPE_OSLOADER, [
-            (EL_DEVICE, REG_BINARY, device),
+        obj(guid, TYPE_OSLOADER, [
+            (EL_DEVICE, REG_BINARY, dev),
             (EL_PATH, REG_SZ, _sz(r"\Windows\system32\winload.efi")),
             (EL_DESCRIPTION, REG_SZ, _sz(description)),
             (EL_LOCALE, REG_SZ, _sz("en-US")),
-            (EL_OSDEVICE, REG_BINARY, device),
+            (EL_OSDEVICE, REG_BINARY, osdev),
             (EL_SYSTEMROOT, REG_SZ, _sz(r"\Windows")),
-        ]),
-        # {bootmgr}'s own device is `boot`: the volume it was loaded from,
-        # which is the ESP of whichever drive the firmware picked.
-        obj(BOOTMGR_GUID, TYPE_BOOTMGR, [
-            (EL_DEVICE, REG_BINARY, device_boot()),
-            (EL_PATH, REG_SZ, _sz(r"\EFI\Microsoft\Boot\bootmgfw.efi")),
-            (EL_DESCRIPTION, REG_SZ, _sz("Windows Boot Manager")),
-            (EL_LOCALE, REG_SZ, _sz("en-US")),
-            (EL_DEFAULT, REG_SZ, _sz(WTG_ENTRY_GUID)),
-            (EL_DISPLAYORDER, REG_MULTI_SZ, _multi_sz([WTG_ENTRY_GUID])),
-            (EL_TIMEOUT, REG_BINARY, struct.pack("<I", timeout)),
-        ]),
+        ])
+        for guid, description, dev, osdev in entries
     ]
+    # {bootmgr}'s own device is `boot`: the volume it was loaded from,
+    # which is the ESP of whichever drive the firmware picked.
+    objects.append(obj(BOOTMGR_GUID, TYPE_BOOTMGR, [
+        (EL_DEVICE, REG_BINARY, bootmgr_device or device_boot()),
+        (EL_PATH, REG_SZ, _sz(r"\EFI\Microsoft\Boot\bootmgfw.efi")),
+        (EL_DESCRIPTION, REG_SZ, _sz(description_bootmgr)),
+        (EL_LOCALE, REG_SZ, _sz("en-US")),
+        (EL_DEFAULT, REG_SZ, _sz(default_guid)),
+        (EL_DISPLAYORDER, REG_MULTI_SZ, _multi_sz([e[0] for e in entries])),
+        (EL_TIMEOUT, REG_BINARY, struct.pack("<Q", timeout)),
+    ]))
 
     # KeyName is the registry key the store gets mounted under; BCD00000000 is
     # the system store's. System marks the store as the system store, and is
@@ -289,6 +340,16 @@ def build_bcd(partition_guid, disk_guid, description="Windows To Go", timeout=30
     root = w.key("System", sk,
                  subkeys=[desc, w.key("Objects", sk, subkeys=objects)], root=True)
     return w.serialise(root[0])
+
+
+def build_bcd(partition_guid, disk_guid, description="Windows To Go", timeout=30):
+    """Return a complete BCD store pointing at one Windows partition."""
+    device = device_partition(partition_guid, disk_guid)
+    return build_bcd_entries(
+        [(WTG_ENTRY_GUID, description, device, device)],
+        WTG_ENTRY_GUID,
+        timeout=timeout,
+    )
 
 
 def main(argv):

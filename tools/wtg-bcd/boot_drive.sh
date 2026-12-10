@@ -23,12 +23,28 @@ else
     qemu-img create -f qcow2 -b "$(realpath "$TARGET")" -F raw "$DISK" >/dev/null
 fi
 
-cp -f /usr/share/edk2/x64/OVMF_VARS.4m.fd "$OUT/vars.fd"
+OVMF_CODE=""
+OVMF_VARS=""
+for d in /usr/share/edk2/x64 /usr/share/OVMF /usr/share/edk2/ovmf; do
+    for suf in .4m.fd _4M.fd .fd; do
+        if [ -r "$d/OVMF_CODE$suf" ] && [ -r "$d/OVMF_VARS$suf" ]; then
+            OVMF_CODE="$d/OVMF_CODE$suf"
+            OVMF_VARS="$d/OVMF_VARS$suf"
+            break 2
+        fi
+    done
+done
+if [ -z "$OVMF_CODE" ]; then
+    echo "OVMF firmware not found under /usr/share/edk2/x64, /usr/share/OVMF, or /usr/share/edk2/ovmf" >&2
+    exit 1
+fi
+
+cp -f "$OVMF_VARS" "$OUT/vars.fd"
 SOCK="/tmp/lufux-boot-$LABEL.sock"      # scratchpad paths exceed AF_UNIX's 108 bytes
 rm -f "$SOCK"
 # cache=none keeps the host page cache from ballooning on a 12 GiB image
 qemu-system-x86_64 -machine q35 -m 2048 -smp 2 -accel kvm -cpu host \
-  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \
+  -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
   -drive if=pflash,format=raw,file="$OUT/vars.fd" \
   -drive file="$DISK",if=none,id=d0,cache=none,aio=native \
   -device qemu-xhci,id=xhci -device usb-storage,bus=xhci.0,drive=d0 \
@@ -52,12 +68,13 @@ for t in times:
 s.close()
 PY
 
-kill $QPID 2>/dev/null; wait $QPID 2>/dev/null
+kill "$QPID" 2>/dev/null || true; wait "$QPID" 2>/dev/null || true
 for p in "$OUT"/shot_*.ppm; do
     [ -e "$p" ] || continue
     magick "$p" "${p%.ppm}.png" && rm -f "$p"
 done
 # a mean of ~0 is a black screen, which is a boot that never drew anything
 for f in "$OUT"/shot_*.png; do
+    [ -e "$f" ] || continue
     printf '%s mean=%s\n' "$(basename "$f")" "$(magick "$f" -format '%[mean]' info:)"
 done

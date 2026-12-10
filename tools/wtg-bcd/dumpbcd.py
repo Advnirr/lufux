@@ -7,7 +7,7 @@ TYPE = {0x10100002: "Windows Boot Manager", 0x10200003: "Windows OS Loader",
 
 h = Hive(open(sys.argv[1], "rb").read())
 # rebuild paths ignoring the root key's own (unparsed) name
-objs, cur = {}, None
+objs = {}
 def walk(off, parts):
     nk = h.nk(off)
     yield parts, nk
@@ -29,7 +29,7 @@ for parts, nk in walk(h.root_off, []):
 
 print(f"objects: {len(objs)}\n")
 for g, o in sorted(objs.items(), key=lambda kv: -(kv[1]["type"] or 0)):
-    print(f"--- {g}   [{TYPE.get(o['type'], hex(o['type'] or 0))}]  Type=0x{o['type']:08x}")
+    print(f"--- {g}   [{TYPE.get(o['type'], hex(o['type'] or 0))}]  Type=0x{(o['type'] or 0):08x}")
     for eid in sorted(o["elems"]):
         vt, raw = o["elems"][eid]
         if vt == 1:   v = repr(raw.decode("utf-16-le").rstrip("\x00"))

@@ -1,5 +1,5 @@
 """Minimal read-only Windows registry hive (regf) walker - enough to dump a BCD."""
-import struct, sys
+import struct
 
 class Hive:
     def __init__(self, data):
@@ -62,6 +62,8 @@ class Hive:
             name = name.decode("latin1") if vflags & 1 else name.decode("utf-16-le")
             if dlen & 0x80000000:              # inline data
                 raw = struct.pack("<I", doff)[:dlen & 0x7FFFFFFF]
+            elif dlen == 0 or doff == 0xFFFFFFFF:
+                raw = b""
             else:
                 dp, _ = self.cell(doff)
                 raw = self.d[dp:dp+dlen]
