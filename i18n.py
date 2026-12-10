@@ -9,14 +9,22 @@ import os
 
 DOMAIN = "lufux"
 HERE = os.path.dirname(os.path.abspath(__file__))
-LOCALE_DIRS = (os.path.join(HERE, "locale"), "/app/share/locale", "/usr/share/locale")
+LOCALE_DIRS = (
+    os.path.join(HERE, "locale"),
+    "/app/share/locale",
+    "/usr/local/share/locale",
+    "/usr/share/locale",
+)
 PO_DIR = os.path.join(HERE, "po")
 
 _tr = gettext.NullTranslations()
 _lang = "en"
+_initialized = False
 
 
 def _(text):
+    if not _initialized:
+        set_language()
     return _tr.gettext(text)
 
 
@@ -25,19 +33,33 @@ def _candidates(lang):
     if lang:
         names = [lang]
     else:
-        names = []
-        for var in ("LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"):
+        locale = ""
+        for var in ("LC_ALL", "LC_MESSAGES", "LANG"):
             value = os.environ.get(var)
             if value:
-                names = value.split(":")
+                locale = value.split(".")[0].split("@")[0]
                 break
+        # POSIX/C locale disables LANGUAGE, matching GNU gettext
+        if locale in ("C", "POSIX"):
+            return
+        language_env = os.environ.get("LANGUAGE")
+        if language_env:
+            names = language_env.split(":")
+        elif locale:
+            names = [locale]
+        else:
+            names = []
     for name in names:
         name = name.split(".")[0].split("@")[0]
-        if name in ("C", "POSIX", ""):
+        if not name:
+            continue
+        if name in ("C", "POSIX", "en") or name.startswith(("en_", "en-")):
             return
         yield name
         if "_" in name:
-            yield name.split("_")[0]
+            yield name.split("_", 1)[0]
+        elif "-" in name:
+            yield name.split("-", 1)[0]
 
 
 def read_po(path):
@@ -84,21 +106,47 @@ class _PoTranslations(gettext.NullTranslations):
         return self._catalog.get(message, message)
 
 
-def _find(code):
-    for directory in LOCALE_DIRS:
-        mo = os.path.join(directory, code, "LC_MESSAGES", DOMAIN + ".mo")
-        if os.path.isfile(mo):
-            with open(mo, "rb") as f:
-                return gettext.GNUTranslations(f)
+def _load_mo(directory, code):
+    mo = os.path.join(directory, code, "LC_MESSAGES", DOMAIN + ".mo")
+    if os.path.isfile(mo):
+        with open(mo, "rb") as f:
+            return gettext.GNUTranslations(f)
+    return None
+
+
+def _load_po(code):
     po = os.path.join(PO_DIR, code + ".po")
     if os.path.isfile(po):
         return _PoTranslations(read_po(po))
     return None
 
 
+def _find(code):
+    local_mo = os.path.join(HERE, "locale")
+    if os.path.exists("/.flatpak-info"):
+        dirs = [d for d in LOCALE_DIRS if d == "/app/share/locale"] + [
+            d for d in LOCALE_DIRS if d != "/app/share/locale"
+        ]
+        sources = [(True, d) for d in dirs] + [(False, None)]
+    else:
+        local_dirs = [d for d in LOCALE_DIRS if d == local_mo]
+        other_dirs = [d for d in LOCALE_DIRS if d != local_mo]
+        sources = [(True, d) for d in local_dirs] + [(False, None)] + [(True, d) for d in other_dirs]
+
+    for is_mo, directory in sources:
+        try:
+            tr = _load_mo(directory, code) if is_mo else _load_po(code)
+        except (OSError, ValueError, SyntaxError):
+            continue
+        if tr:
+            return tr
+    return None
+
+
 def set_language(lang=None):
     """Load the catalog for lang ("ru_RU.UTF-8"), or for the locale when None."""
-    global _tr, _lang
+    global _tr, _lang, _initialized
+    _initialized = True
     for code in _candidates(lang):
         tr = _find(code)
         if tr:
@@ -109,7 +157,6 @@ def set_language(lang=None):
 
 def language():
     """The code of the loaded catalog, "en" when the strings are untranslated."""
+    if not _initialized:
+        set_language()
     return _lang
-
-
-set_language()

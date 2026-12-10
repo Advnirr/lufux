@@ -38,6 +38,7 @@ modules:
 
   - name: wimlib
     config-opts:
+      - --with-ntfs-3g
       - --without-fuse
       - --disable-static
     cleanup:
@@ -50,7 +51,7 @@ modules:
         url: https://wimlib.net/downloads/wimlib-1.14.5.tar.gz
         sha256: 84221a3abd5b91228f15f8e6065c335a336237b5738197b75bf419eea561a194
 
-  # BIOS boot for MBR media: grub-mkimage, grub-bios-setup and the i386-pc modules
+  # BIOS boot for MBR media: grub-mkimage and the i386-pc BIOS modules
   - name: grub
     # GRUB brings its own flags for the boot code; the SDK's, or even a plain
     # -O2 on top, give a core.img that crashes after "GRUB loading."
@@ -89,15 +90,7 @@ modules:
   - name: lufux
     buildsystem: simple
     build-commands:
-      - install -Dm755 main.py /app/share/lufux/main.py
-      - for m in *_logic.py i18n.py; do install -Dm644 "$m" "/app/share/lufux/$m"; done
-      - for po in po/*.po; do l=$(basename "$po" .po); install -d "/app/share/locale/$l/LC_MESSAGES"; msgfmt --check -o "/app/share/locale/$l/LC_MESSAGES/lufux.mo" "$po"; done
-      - printf '#!/bin/sh\nexec python3 /app/share/lufux/main.py "$@"\n' > lufux
-      - install -Dm755 lufux /app/bin/lufux
-      - install -Dm644 io.github.Advnirr.Lufux.desktop /app/share/applications/io.github.Advnirr.Lufux.desktop
-      - desktop-file-edit --set-key=Exec --set-value=lufux /app/share/applications/io.github.Advnirr.Lufux.desktop
-      - install -Dm644 io.github.Advnirr.Lufux.metainfo.xml /app/share/metainfo/io.github.Advnirr.Lufux.metainfo.xml
-      - install -Dm644 lufux.svg /app/share/icons/hicolor/scalable/apps/io.github.Advnirr.Lufux.svg
+      - PREFIX=/app sh packaging/install.sh /
     sources:
       - type: dir
         path: ../..
@@ -105,3 +98,7 @@ modules:
           - .git
           - .flatpak-builder
           - build-dir
+          - dist
+          - __pycache__
+          - .pytest_cache
+          - .ruff_cache

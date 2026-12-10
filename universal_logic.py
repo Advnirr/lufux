@@ -1,10 +1,13 @@
 """Isohybrid images, written block for block to an fd udisks opens."""
+import errno
 import fcntl
 import mmap
 import os
 
+from gi.repository import GLib
+
 from i18n import _
-from udisks_logic import bus, open_device, resolve, unmount_all
+from udisks_logic import BLOCK, bus, call, open_device, resolve, unmount_all
 
 CHUNK = 4 << 20
 # what wipefs used to clear: the backup GPT of the drive's old layout
@@ -21,21 +24,49 @@ def get_locale_dict():
     }
 
 
+def _drop_direct(fd):
+    try:
+        flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+        if flags & os.O_DIRECT:
+            fcntl.fcntl(fd, fcntl.F_SETFL, flags & ~os.O_DIRECT)
+    except OSError:
+        pass
+    try:
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+    except OSError:
+        pass
+
+
 def copy_image(iso, fd, progress, stopped):
     """Copy iso onto fd. False if stopped() said to stop part way."""
-    size = os.fstat(fd).st_size or os.lseek(fd, 0, os.SEEK_END)
-    total = os.path.getsize(iso)
-    if size > total + TAIL:
-        os.pwrite(fd, bytes(TAIL), size - TAIL)
-    os.lseek(fd, 0, os.SEEK_SET)
-    done = 0
     with open(iso, "rb") as src:
+        total = os.fstat(src.fileno()).st_size
+        if total <= 0:
+            raise ValueError("image is empty")
+        size = os.fstat(fd).st_size or os.lseek(fd, 0, os.SEEK_END)
+        if total > size:
+            raise OSError(f"image ({total} bytes) is larger than target device ({size} bytes)")
+        if size > total:
+            start = max(total, size - TAIL)
+            zeros = memoryview(bytes(size - start))
+            offset = start
+            while zeros:
+                n = os.pwrite(fd, zeros, offset)
+                if n <= 0:
+                    raise OSError("short write while clearing tail")
+                zeros = zeros[n:]
+                offset += n
+        os.lseek(fd, 0, os.SEEK_SET)
+        done = 0
         while chunk := src.read(CHUNK):
             if stopped():
                 return False
             view = memoryview(chunk)
             while view:
-                view = view[os.write(fd, view):]
+                n = os.write(fd, view)
+                if n <= 0:
+                    raise OSError("short write to device")
+                view = view[n:]
             done += len(chunk)
             progress(done, total)
     return True
@@ -48,29 +79,48 @@ class Mismatch(OSError):
 def verify_image(iso, fd, progress, stopped):
     """Read fd back and compare with iso. False if stopped part way."""
     # past the page cache, or this compares the image with itself
+    direct = False
     try:
         fcntl.fcntl(fd, fcntl.F_SETFL, fcntl.fcntl(fd, fcntl.F_GETFL) | os.O_DIRECT)
+        direct = True
     except OSError:
-        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        try:
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        except OSError:
+            pass
     total = os.path.getsize(iso)
     # O_DIRECT needs an aligned buffer, and mmap memory is page aligned
     buf = mmap.mmap(-1, CHUNK)
-    done = 0
-    with open(iso, "rb") as src:
-        while chunk := src.read(CHUNK):
-            if stopped():
-                return False
-            got = 0
-            while got < len(chunk):
-                n = os.preadv(fd, [memoryview(buf)[got:]], done + got)
-                if n == 0:
-                    break
-                got += n
-            if got < len(chunk) or buf[:len(chunk)] != chunk:
-                raise Mismatch(get_locale_dict()["mismatch"])
-            done += len(chunk)
-            progress(done, total)
-    return True
+    try:
+        done = 0
+        with open(iso, "rb") as src:
+            while chunk := src.read(CHUNK):
+                if stopped():
+                    return False
+                need = len(chunk)
+                got = 0
+                while got < need:
+                    if direct and ((done + got) % 4096 != 0 or got % 4096 != 0):
+                        _drop_direct(fd)
+                        direct = False
+                    try:
+                        n = os.preadv(fd, [memoryview(buf)[got:]], done + got)
+                    except OSError as err:
+                        if direct and err.errno == errno.EINVAL:
+                            _drop_direct(fd)
+                            direct = False
+                            continue
+                        raise
+                    if n == 0:
+                        break
+                    got += n
+                if got < need or buf[:need] != chunk:
+                    raise Mismatch(get_locale_dict()["mismatch"])
+                done += need
+                progress(done, total)
+        return True
+    finally:
+        buf.close()
 
 
 def write_image(iso, dev, status, progress, stopped, verify=False):
@@ -81,8 +131,21 @@ def write_image(iso, dev, status, progress, stopped, verify=False):
     and Mismatch for a failed check.
     """
     T = get_locale_dict()
+    with open(iso, "rb") as probe:
+        total = os.fstat(probe.fileno()).st_size
+    if total <= 0:
+        raise ValueError("image is empty")
+
     conn = bus()
     path = resolve(conn, dev)
+    try:
+        reply, _ = call(conn, path, "org.freedesktop.DBus.Properties", "Get",
+                        GLib.Variant("(ss)", (BLOCK, "Size")), "(v)")
+        dev_size = reply.unpack()[0]
+    except GLib.Error:
+        dev_size = 0
+    if dev_size and total > dev_size:
+        raise OSError(f"image ({total} bytes) is larger than target device ({dev_size} bytes)")
 
     status(T["unmount"])
     unmount_all(conn, path)

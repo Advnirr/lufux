@@ -1,0 +1,23 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install gettext
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gettext
+      - name: Check translations
+        run: |
+          for po in po/*.po; do
+            msgfmt --check -o /dev/null "$po"
+          done
+      - name: Run tests
+        run: python3 -m unittest discover -s tests -v

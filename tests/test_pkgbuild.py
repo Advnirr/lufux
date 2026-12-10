@@ -29,8 +29,15 @@ class Pkgbuild(unittest.TestCase):
                     self.assertEqual(hashlib.sha256(f.read()).hexdigest(), expected)
 
     def test_every_module_is_packaged(self):
-        modules = {os.path.basename(p) for p in glob.glob(os.path.join(ROOT, "*_logic.py"))}
-        self.assertEqual(modules - set(self.sources), set())
+        expected = {
+            os.path.basename(p)
+            for p in glob.glob(os.path.join(ROOT, "*.py"))
+        }
+        self.assertEqual(expected - set(self.sources), set())
+
+    def test_makepkg_can_find_sources_in_the_checkout(self):
+        for source in self.sources:
+            self.assertEqual(source, os.path.basename(source))
 
 
 if __name__ == "__main__":

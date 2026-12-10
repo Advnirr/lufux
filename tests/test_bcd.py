@@ -113,7 +113,114 @@ class BuildBcd(unittest.TestCase):
         loader = objects[B.WTG_ENTRY_GUID]["elems"]
         self.assertEqual(text(loader[B.EL_DESCRIPTION][1]), "Test Build")
         timeout = objects[B.BOOTMGR_GUID]["elems"][B.EL_TIMEOUT][1]
-        self.assertEqual(struct.unpack("<I", timeout)[0], 7)
+        self.assertEqual(len(timeout), 8)
+        self.assertEqual(struct.unpack("<Q", timeout)[0], 7)
+
+    def test_regf_header_checksum_is_valid(self):
+        checksum = 0
+        for i in range(0, 0x1FC, 4):
+            checksum ^= struct.unpack_from("<I", self.store, i)[0]
+        if checksum == 0xFFFFFFFF:
+            checksum = 0xFFFFFFFE
+        elif checksum == 0:
+            checksum = 1
+        stored = struct.unpack_from("<I", self.store, 0x1FC)[0]
+        self.assertEqual(stored, checksum)
+
+    def test_security_cell_refcount_matches_key_count(self):
+        hive = Hive(self.store)
+        key_count = 0
+        sk_offs = set()
+
+        def walk(off):
+            nonlocal key_count
+            key_count += 1
+            p, _ = hive.cell(off)
+            sk_offs.add(struct.unpack_from("<I", self.store, p + 0x2C)[0])
+            for sub in hive.subkeys(hive.nk(off)):
+                walk(sub)
+
+        walk(hive.root_off)
+        self.assertEqual(key_count, 22)
+        self.assertEqual(len(sk_offs), 1)
+        sk_p, _ = hive.cell(next(iter(sk_offs)))
+        self.assertEqual(self.store[sk_p:sk_p + 2], b"sk")
+        refcount = struct.unpack_from("<I", self.store, sk_p + 0x0C)[0]
+        self.assertEqual(refcount, key_count)
+
+    def test_nk_max_lengths_use_utf16le_byte_counts(self):
+        hive = Hive(self.store)
+        checked_sub = 0
+        checked_val = 0
+
+        def walk(off):
+            nonlocal checked_sub, checked_val
+            p, _ = hive.cell(off)
+            nk = hive.nk(off)
+            sub_offs = hive.subkeys(nk)
+            sub_names = [hive.nk(s)["name"] for s in sub_offs]
+            val_names = [name for name, _, _ in hive.values(nk)]
+            max_name_len = struct.unpack_from("<I", self.store, p + 0x34)[0]
+            max_val_name_len = struct.unpack_from("<I", self.store, p + 0x3C)[0]
+            expected_sub = max((2 * len(n) for n in sub_names), default=0)
+            expected_val = max((2 * len(n) for n in val_names), default=0)
+            self.assertEqual(max_name_len, expected_sub)
+            self.assertEqual(max_val_name_len, expected_val)
+            checked_sub += bool(expected_sub)
+            checked_val += bool(expected_val)
+            for s in sub_offs:
+                walk(s)
+
+        walk(hive.root_off)
+        self.assertGreater(checked_sub, 0)
+        self.assertGreater(checked_val, 0)
+
+    def test_inline_vk_values_set_high_bit_and_round_trip(self):
+        hive = Hive(self.store)
+        inline_seen = {}
+
+        def walk(off):
+            nk = hive.nk(off)
+            if nk["nvals"] and nk["vl_off"] != 0xFFFFFFFF:
+                vp_list, _ = hive.cell(nk["vl_off"])
+                for i in range(nk["nvals"]):
+                    voff = struct.unpack_from("<I", self.store, vp_list + i * 4)[0]
+                    vp, _ = hive.cell(voff)
+                    nlen, dlen, _doff, _vtype, vflags = struct.unpack_from("<HIIIH", self.store, vp + 2)
+                    raw_name = self.store[vp + 0x14:vp + 0x14 + nlen]
+                    name = raw_name.decode("latin1") if vflags & 1 else raw_name.decode("utf-16-le")
+                    if name in ("System", "Type"):
+                        self.assertTrue(dlen & 0x80000000)
+                        self.assertEqual(dlen & 0x7FFFFFFF, 4)
+                        inline_seen[name] = inline_seen.get(name, 0) + 1
+            for s in hive.subkeys(nk):
+                walk(s)
+
+        walk(hive.root_off)
+        self.assertEqual(inline_seen, {"System": 1, "Type": 2})
+
+        # small values including empty b"" are stored inline; >4 bytes go into a data cell
+        w = B.HiveWriter("TEST")
+        sk = w.security()
+        cases = [("empty", b""), ("one", b"x"), ("four", b"abcd"), ("five", b"abcde")]
+        vals = [w.value(name, B.REG_BINARY, data) for name, data in cases]
+        root_off, _ = w.key("Root", sk, values=vals, root=True)
+        blob = w.serialise(root_off)
+
+        thive = Hive(blob)
+        root_nk = thive.nk(thive.root_off)
+        read_back = {name: raw for name, _, raw in thive.values(root_nk)}
+        for name, data in cases:
+            self.assertEqual(read_back[name], data)
+        vl_p, _ = thive.cell(root_nk["vl_off"])
+        for i, (_, data) in enumerate(cases):
+            voff = struct.unpack_from("<I", blob, vl_p + i * 4)[0]
+            vp, _ = thive.cell(voff)
+            dlen = struct.unpack_from("<I", blob, vp + 4)[0]
+            if len(data) <= 4:
+                self.assertEqual(dlen, len(data) | 0x80000000)
+            else:
+                self.assertEqual(dlen, len(data))
 
 
 class DeviceElements(unittest.TestCase):

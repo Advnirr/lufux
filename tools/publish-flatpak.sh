@@ -6,14 +6,16 @@
 set -eu
 
 root=$(dirname "$(dirname "$(readlink -f "$0")")")
-pages=$(readlink -f "$1")
-key=$2
+pages=$(readlink -f "${1:?usage: publish-flatpak.sh PAGES_DIR KEY_ID [BUNDLE]}")
+key=${2:?usage: publish-flatpak.sh PAGES_DIR KEY_ID [BUNDLE]}
 bundle=${3:-}
 app=io.github.Advnirr.Lufux
 url=https://advnirr.github.io/lufux
 mkdir -p "${TMPDIR:-$HOME/.cache}"
 work=$(mktemp -d -p "${TMPDIR:-$HOME/.cache}")
 trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # gh-pages is git, which keeps no empty directories; ostree needs these
 if [ -f "$pages/repo/config" ]; then
@@ -21,13 +23,17 @@ if [ -f "$pages/repo/config" ]; then
         "$pages/repo/tmp" "$pages/repo/state" "$pages/repo/extensions"
 fi
 
-gpg_home=${GNUPGHOME:+--gpg-homedir=$GNUPGHOME}
+if [ -n "${GNUPGHOME:-}" ]; then
+    export GNUPGHOME
+    set -- --gpg-homedir="$GNUPGHOME"
+else
+    set --
+fi
 # shellcheck disable=SC2086
 ${FLATPAK_BUILDER:-flatpak-builder} --force-clean --disable-rofiles-fuse \
     --state-dir="$work/state" --repo="$pages/repo" --default-branch=stable \
-    --gpg-sign="$key" $gpg_home "$work/build" "$root/packaging/flatpak/$app.yml"
-# shellcheck disable=SC2086
-flatpak build-update-repo --gpg-sign="$key" $gpg_home --title=Lufux \
+    --gpg-sign="$key" "$@" "$work/build" "$root/packaging/flatpak/$app.yml"
+flatpak build-update-repo --gpg-sign="$key" "$@" --title=Lufux \
     --default-branch=stable --generate-static-deltas --prune --prune-depth=3 "$pages/repo"
 
 if [ -n "$bundle" ]; then
@@ -35,7 +41,12 @@ if [ -n "$bundle" ]; then
         "$pages/repo" "$bundle" "$app" stable
 fi
 
-key64=$(gpg --export "$key" | base64 -w0)
+gpg --export "$key" > "$work/key.gpg"
+if [ ! -s "$work/key.gpg" ]; then
+    echo "publish-flatpak.sh: failed to export GPG key $key" >&2
+    exit 1
+fi
+key64=$(base64 -w0 < "$work/key.gpg")
 cat > "$pages/$app.flatpakref" <<EOF
 [Flatpak Ref]
 Name=$app

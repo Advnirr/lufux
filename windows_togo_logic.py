@@ -2,19 +2,23 @@ import ctypes
 import ctypes.util
 import fcntl
 import os
+import re
 import shutil
 import struct
 import subprocess  # nosec B404 - argv lists only, run as the user
 import tempfile
+import time
 
 from gi.repository import GLib
 
+import deps_logic
 from bcd_logic import build_bcd, gpt_guids
 from i18n import _
 from speed_logic import measure_fd
-from udisks_logic import (BASIC_DATA, BLOCK, FILESYSTEM, NO_OPTIONS, PARTITION, bus, call, mount,
-                          mounted_iso, objects, open_device, resolve, unmount, unmount_all)
-from windows_logic import SYNC_EVERY, WIM_NAMES, Stopped
+from udisks_logic import (BASIC_DATA, BLOCK, FILESYSTEM, NO_OPTIONS, PARTITION, bus, call,
+                          mount, mounted_iso, objects, open_device, require_drive, resolve,
+                          unmount, unmount_all)
+from windows_logic import SYNC_EVERY, Stopped, find_wim_image
 
 def get_locale_dict():
     return {
@@ -74,21 +78,36 @@ def _hook_ntfs_open(path):
     ops = ctypes.c_void_p.in_dll(ctypes.CDLL(path), "ntfs_device_unix_io_ops")
     orig = NTFS_OPEN(ops.value)
     libc = ctypes.CDLL(None)
+    libc.malloc.argtypes = [ctypes.c_size_t]
     libc.malloc.restype = ctypes.c_void_p
+    libc.free.argtypes = [ctypes.c_void_p]
+    libc.free.restype = None
 
     def open_fd(dev, flags):
-        name = dev.contents.d_name.decode(errors="replace")
-        if not name.startswith(FD_PREFIX):
-            return orig(dev, flags)
-        # ntfs-3g closes it and frees d_private itself
-        priv = libc.malloc(ctypes.sizeof(ctypes.c_int))
-        ctypes.c_int.from_address(priv).value = os.dup(int(name[len(FD_PREFIX):]))
-        dev.contents.d_private = priv
-        state = ND_OPEN | ND_BLOCK
-        if flags & os.O_ACCMODE != os.O_RDWR:
-            state |= ND_READONLY
-        dev.contents.d_state |= state
-        return 0
+        try:
+            name = dev.contents.d_name.decode(errors="replace")
+            if not name.startswith(FD_PREFIX):
+                return orig(dev, flags)
+            if dev.contents.d_state & ND_OPEN:
+                return -1
+            # ntfs-3g closes it and frees d_private itself
+            priv = libc.malloc(ctypes.sizeof(ctypes.c_int))
+            if not priv:
+                return -1
+            try:
+                dup_fd = os.dup(int(name[len(FD_PREFIX):]))
+            except (OSError, ValueError):
+                libc.free(priv)
+                return -1
+            ctypes.c_int.from_address(priv).value = dup_fd
+            dev.contents.d_private = priv
+            state = ND_OPEN | ND_BLOCK
+            if flags & os.O_ACCMODE != os.O_RDWR:
+                state |= ND_READONLY
+            dev.contents.d_state |= state
+            return 0
+        except Exception:  # noqa: BLE001
+            return -1
 
     hook = NTFS_OPEN(open_fd)
     _keep.extend((orig, hook))
@@ -106,8 +125,15 @@ def _wimlib():
     lib.wimlib_free.argtypes = [ctypes.c_void_p]
     lib.wimlib_get_error_string.restype = ctypes.c_char_p
     # the copy wimlib itself loaded, whatever its soname
+    ntfs = None
     with open("/proc/self/maps", encoding="utf-8") as maps:
-        ntfs = next((line.split()[-1] for line in maps if "/libntfs-3g.so" in line), None)
+        for line in maps:
+            parts = line.split(None, 5)
+            if len(parts) == 6:
+                mapped = parts[5].strip().removesuffix(" (deleted)")
+                if "/libntfs-3g.so" in mapped:
+                    ntfs = mapped
+                    break
     if not ntfs:
         raise OSError("wimlib is built without NTFS-3G")
     _hook_ntfs_open(ntfs)
@@ -170,14 +196,16 @@ def _partition(conn, table, offset, size, ptype, name, fstype, label):
     return reply.unpack()[0]
 
 
-def _speed_test(conn, path):
+def _speed_test(conn, path, stopped=None):
     """(MB/s, ops/s), or None when it cannot be measured."""
     try:
         fd = open_device(conn, path, "rw", os.O_DIRECT | os.O_SYNC)
     except GLib.Error:
         return None
     try:
-        return measure_fd(fd, True)
+        return measure_fd(fd, True, stopped=stopped)
+    except InterruptedError:
+        raise Stopped from None
     except (OSError, ValueError):
         return None
     finally:
@@ -203,69 +231,155 @@ def set_ntfs_start(fd, start):
         os.pwrite(fd, boot, backup)
 
 
+PE_ARCH_BOOT = {
+    0x8664: "bootx64.efi",
+    0xaa64: "bootaa64.efi",
+    0x014c: "bootia32.efi",
+}
+
+_INVALID_INDEX_RE = re.compile(
+    r"invalid image|does not exist|image.*not found|out of range|there are only",
+    re.IGNORECASE,
+)
+
+
+def _find_entry_ci(directory, name):
+    target = name.lower()
+    try:
+        for entry in os.listdir(directory):
+            if entry.lower() == target:
+                return os.path.join(directory, entry)
+    except OSError:
+        return None
+    return None
+
+
+def _efi_boot_filename(efi_path):
+    try:
+        with open(efi_path, "rb") as f:
+            header = f.read(64)
+            if len(header) < 64 or header[:2] != b"MZ":
+                return "bootx64.efi"
+            pe_off = struct.unpack_from("<I", header, 0x3c)[0]
+            f.seek(pe_off)
+            pe = f.read(6)
+            if len(pe) == 6 and pe[:4] == b"PE\x00\x00":
+                machine = struct.unpack_from("<H", pe, 4)[0]
+                return PE_ARCH_BOOT.get(machine, "bootx64.efi")
+    except OSError:
+        pass
+    return "bootx64.efi"
+
+
 def _install_boot(boot, esp, store):
     """Copy the boot files extracted from the image and the BCD onto the ESP."""
     ms = os.path.join(esp, "EFI", "Microsoft", "Boot")
     shutil.copytree(boot, ms, dirs_exist_ok=True)
+    fonts = _find_entry_ci(os.path.dirname(boot), "Fonts")
+    if fonts and os.path.isdir(fonts):
+        shutil.copytree(fonts, os.path.join(ms, "Fonts"), dirs_exist_ok=True)
+    bootmgfw = _find_entry_ci(boot, "bootmgfw.efi")
+    if not bootmgfw or not os.path.isfile(bootmgfw):
+        raise OSError("bootmgfw.efi not found")
     os.makedirs(os.path.join(esp, "EFI", "Boot"), exist_ok=True)
-    shutil.copyfile(os.path.join(boot, "bootmgfw.efi"), os.path.join(esp, "EFI", "Boot", "bootx64.efi"))
+    boot_name = _efi_boot_filename(bootmgfw)
+    shutil.copyfile(bootmgfw, os.path.join(esp, "EFI", "Boot", boot_name))
     with open(os.path.join(ms, "BCD"), "wb") as f:
         f.write(store)
 
 
 def _extract_boot(image, index, dest, T):
     env = dict(os.environ, WIMLIB_IMAGEX_IGNORE_CASE="1")
-    wimlib = shutil.which("wimlib-imagex") or "wimlib-imagex"
-    if subprocess.run([wimlib, "extract", image, str(index), "/Windows/Boot/EFI",  # nosec B603
-                       f"--dest-dir={dest}"], env=env, capture_output=True, check=False).returncode:
-        raise OSError(T["no_index"])
-    boot = os.path.join(dest, "EFI")
-    if not os.path.isfile(os.path.join(boot, "bootmgfw.efi")):
+    wimlib = deps_logic.find_cmd("wimlib-imagex") or "wimlib-imagex"
+    proc = subprocess.run(  # nosec B603
+        [wimlib, "extract", image, str(index), "/Windows/Boot/EFI", f"--dest-dir={dest}"],
+        env=env, capture_output=True, check=False)
+    if proc.returncode:
+        stderr = proc.stderr.decode(errors="replace").strip()
+        if _INVALID_INDEX_RE.search(stderr):
+            raise OSError(T["no_index"])
+        raise OSError(stderr or f"wimlib-imagex extract failed ({proc.returncode})")
+    boot = _find_entry_ci(dest, "EFI")
+    if not boot or not os.path.isdir(boot):
         raise OSError(T["no_bootmgr"])
+    bootmgfw = _find_entry_ci(boot, "bootmgfw.efi")
+    if not bootmgfw or not os.path.isfile(bootmgfw):
+        raise OSError(T["no_bootmgr"])
+    # best-effort extraction of UEFI boot fonts
+    subprocess.run(  # nosec B603
+        [wimlib, "extract", image, str(index), "/Windows/Boot/Fonts", f"--dest-dir={dest}"],
+        env=env, capture_output=True, check=False)
     return boot
 
 
-def write_windows_togo(iso, dev, status, progress, stopped, img_index, ask_speed):
+def _open_win_partition(conn, win):
+    unmount(conn, win)
+    try:
+        return open_device(conn, win, "rw")
+    except GLib.Error as err:
+        msg = str(err).lower()
+        if "busy" in msg or "ebusy" in msg:
+            time.sleep(0.5)
+            unmount(conn, win)
+            return open_device(conn, win, "rw")
+        raise
+
+
+def write_windows_togo(iso, dev, status, progress, stopped, img_index, ask_speed,
+                       expected_ident=None):
     """Windows To Go through udisks. False if stopped.
 
     ask_speed(MB/s, ops/s) returns whether to go on.
     """
     T = get_locale_dict()
     index = int(img_index)
+    if index < 1:
+        raise ValueError(f"invalid image index: {index}")
+
+    # preflight before wiping the target drive
+    _wimlib()
     conn = bus()
     path = resolve(conn, dev)
 
-    status(T["prep"])
-    unmount_all(conn, path)
-    call(conn, path, BLOCK, "Format", GLib.Variant("(sa{sv})", ("empty", {})), "()")
-
-    status(T["speed"])
-    speed = _speed_test(conn, path)
-    if speed and not ask_speed(*speed):
-        return False
-
-    status(T["part"])
-    call(conn, path, BLOCK, "Format", GLib.Variant("(sa{sv})", ("gpt", {})), "()")
-    esp = _partition(conn, path, 1 << 20, ESP_SIZE, ESP_TYPE, "ESP", "vfat", "ESP")
-    win = _partition(conn, path, (1 << 20) + ESP_SIZE, 0, BASIC_DATA, "Windows", "ntfs", "Windows")
-    info = objects(conn)[win][PARTITION]
-    fd = open_device(conn, path, "r")
-    try:
-        part_guid, disk_guid = gpt_guids(fd, info["Number"])
-    finally:
-        os.close(fd)
-
     try:
         with mounted_iso(iso) as src, tempfile.TemporaryDirectory(prefix="lufux-") as tmp:
-            image = next((os.path.join(src, n) for n in WIM_NAMES
-                          if os.path.exists(os.path.join(src, n))), None)
+            image = find_wim_image(src)
             if not image:
                 raise OSError(T["no_image"])
             boot = _extract_boot(image, index, tmp, T)
+            if stopped():
+                raise Stopped
+
+            status(T["prep"])
+            require_drive(dev, expected_ident)
+            unmount_all(conn, path)
+            if stopped():
+                raise Stopped
+            require_drive(dev, expected_ident)
+            call(conn, path, BLOCK, "Format", GLib.Variant("(sa{sv})", ("empty", {})), "()")
+
+            status(T["speed"])
+            require_drive(dev, expected_ident)
+            speed = _speed_test(conn, path, stopped)
+            if speed and not ask_speed(*speed):
+                return False
+            if stopped():
+                raise Stopped
+
+            status(T["part"])
+            require_drive(dev, expected_ident)
+            call(conn, path, BLOCK, "Format", GLib.Variant("(sa{sv})", ("gpt", {})), "()")
+            esp = _partition(conn, path, 1 << 20, ESP_SIZE, ESP_TYPE, "ESP", "vfat", "ESP")
+            win = _partition(conn, path, (1 << 20) + ESP_SIZE, 0, BASIC_DATA, "Windows", "ntfs", "Windows")
+            info = objects(conn)[win][PARTITION]
+            fd = open_device(conn, path, "r")
+            try:
+                part_guid, disk_guid = gpt_guids(fd, info["Number"])
+            finally:
+                os.close(fd)
 
             status(T["apply"])
-            unmount(conn, win)
-            fd = open_device(conn, win, "rw")
+            fd = _open_win_partition(conn, win)
             try:
                 sector = struct.unpack("i", fcntl.ioctl(fd, BLKSSZGET, b"\0" * 4))[0]
                 set_ntfs_start(fd, info["Offset"] // sector)

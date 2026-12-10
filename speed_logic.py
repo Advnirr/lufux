@@ -32,41 +32,55 @@ def _buffer(size):
     return buf
 
 
-def measure_fd(fd, direct):
+def measure_fd(fd, direct=False, stopped=None):
     """(sequential MB/s, random 4 KiB writes/s) on an fd opened for writing.
 
     direct: whether the fd has O_DIRECT. Without it the page cache would
     report the host's RAM speed, so the caller opens it with O_SYNC too.
+    stopped: optional callable returning True when the caller wants to cancel.
     """
     size = os.lseek(fd, 0, os.SEEK_END)
     if size < SEQ_CHUNK * 2:
         raise ValueError("drive too small to measure")
 
     # --- sequential ---
+    seq_limit = min(SEQ_LIMIT_BYTES, (size // SEQ_CHUNK) * SEQ_CHUNK)
     chunk = _buffer(SEQ_CHUNK)
-    limit = min(SEQ_LIMIT_BYTES, size)
-    os.lseek(fd, 0, os.SEEK_SET)
-    written = 0
-    start = time.monotonic()
-    while written < limit and time.monotonic() - start < SEQ_LIMIT_SECONDS:
-        written += os.write(fd, chunk)
-    seq_elapsed = time.monotonic() - start
-    chunk.close()
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+        written = 0
+        start = time.monotonic()
+        while written + SEQ_CHUNK <= seq_limit and time.monotonic() - start < SEQ_LIMIT_SECONDS:
+            if stopped and stopped():
+                raise InterruptedError("stopped")
+            n = os.write(fd, chunk)
+            if n <= 0:
+                raise OSError("short write")
+            written += n
+        if not direct:
+            os.fsync(fd)
+        seq_elapsed = time.monotonic() - start
+    finally:
+        chunk.close()
 
     # --- random 4 KiB ---
     block = _buffer(RAND_BLOCK)
-    blocks = size // RAND_BLOCK
-    ops = 0
-    start = time.monotonic()
-    while ops < RAND_LIMIT_OPS and time.monotonic() - start < RAND_LIMIT_SECONDS:
-        os.lseek(fd, random.randrange(blocks) * RAND_BLOCK, os.SEEK_SET)  # nosec B311
-        os.write(fd, block)
-        ops += 1
-    rand_elapsed = time.monotonic() - start
-    block.close()
-
-    if not direct:
-        os.fsync(fd)
+    try:
+        blocks = size // RAND_BLOCK
+        ops = 0
+        start = time.monotonic()
+        while ops < RAND_LIMIT_OPS and time.monotonic() - start < RAND_LIMIT_SECONDS:
+            if stopped and stopped():
+                raise InterruptedError("stopped")
+            os.lseek(fd, random.randrange(blocks) * RAND_BLOCK, os.SEEK_SET)  # nosec B311
+            if os.write(fd, block) != RAND_BLOCK:
+                raise OSError("short random write")
+            ops += 1
+        if not direct:
+            os.fsync(fd)
+        rand_elapsed = time.monotonic() - start
+    finally:
+        block.close()
 
     if seq_elapsed <= 0 or rand_elapsed <= 0 or written == 0 or ops == 0:
         raise ValueError("no measurable I/O")

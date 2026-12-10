@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: lufux\n"
 "Report-Msgid-Bugs-To: https://github.com/Advnirr/lufux/issues\n"
-"POT-Creation-Date: 2026-10-31 11:14+0300\n"
+"POT-Creation-Date: 2026-12-10 15:10+0300\n"
 "PO-Revision-Date: 2026-12-01 13:44+0100\n"
 "Last-Translator: Martin Butz butzmartin02@gmail.com\n"
 "Language-Team: German\n"
@@ -85,6 +85,10 @@ msgstr "Laufwerk auswählen"
 #: main.py
 msgid "Select ISO Image"
 msgstr "ISO-Abbild auswählen"
+
+#: main.py
+msgid "ISO Images"
+msgstr "ISO-Abbilder"
 
 #: main.py
 msgid "No ISO selected"
@@ -192,7 +196,9 @@ msgstr "Letzte Warnung"
 
 #: main.py
 msgid "Are you absolutely sure? This action cannot be undone."
-msgstr "Sind Sie sich absolut sicher? Diese Aktion kann nicht rückgängig gemacht werden."
+msgstr ""
+"Sind Sie sich absolut sicher? Diese Aktion kann nicht rückgängig gemacht "
+"werden."
 
 #: main.py
 msgid "Flashing completed successfully"
@@ -257,6 +263,10 @@ msgstr "Programm schließen"
 #: main.py
 msgid "Close"
 msgstr "Schließen"
+
+#: main.py
+msgid "View Log"
+msgstr "Protokoll anzeigen"
 
 #: main.py
 msgid "Settings"
@@ -410,11 +420,6 @@ msgstr ""
 "wenig Speicherplatz möglicherweise nicht abschließen."
 
 #: main.py
-#, python-brace-format
-msgid "Needs {needed}, the drive holds {size}"
-msgstr "Benötigt {needed}, das Laufwerk fasst {size}"
-
-#: main.py
 msgid "Code:"
 msgstr "Code:"
 
@@ -506,7 +511,8 @@ msgstr "Laufwerksgeschwindigkeit wird gemessen..."
 
 #: windows_togo_logic.py
 msgid "Deploying Windows to the drive (this takes a while)..."
-msgstr "Windows wird auf dem Laufwerk bereitgestellt (dies dauert eine Weile)..."
+msgstr ""
+"Windows wird auf dem Laufwerk bereitgestellt (dies dauert eine Weile)..."
 
 #: windows_togo_logic.py
 msgid "Installing the UEFI bootloader..."

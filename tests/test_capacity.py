@@ -5,6 +5,7 @@ be caught before the drive is wiped rather than at the end of the apply.
 """
 import importlib.util
 import os
+from pathlib import Path
 import sys
 import tempfile
 import unittest
@@ -90,6 +91,33 @@ class ParseWimInfo(unittest.TestCase):
     def test_nothing_readable_yields_nothing(self):
         self.assertEqual(main.parse_wim_info(""), [])
         self.assertEqual(main.parse_wim_info("Total Bytes: 123\n"), [])
+
+    def test_image_without_name_does_not_corrupt_previous_edition(self):
+        info = (
+            "Index: 1\nName: Windows 11 Pro\nTotal Bytes: 10000\n"
+            "Index: 2\nTotal Bytes: 20000\n"
+        )
+        self.assertEqual(main.parse_wim_info(info), [
+            (1, "Windows 11 Pro", 10000),
+            (2, "Image 2", 20000),
+        ])
+
+    def test_hard_link_bytes_above_total_clamps_to_zero(self):
+        info = "Index: 1\nName: Weird\nTotal Bytes: 500\nHard Link Bytes: 900\n"
+        self.assertEqual(main.parse_wim_info(info), [(1, "Weird", 0)])
+
+
+@unittest.skipIf(main is None, "needs the GTK bindings main.py imports")
+class LoadConfig(unittest.TestCase):
+    def test_bool_theme_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_file = Path(tmp) / "config.json"
+            cfg_file.write_text('{"theme": true, "lang": "ru_RU.UTF-8"}', encoding="utf-8")
+            with mock.patch.object(main, "CONFIG_FILE", cfg_file):
+                cfg = main.load_config()
+        self.assertEqual(cfg["theme"], main.DEFAULT_CONFIG["theme"])
+        self.assertNotIsInstance(cfg["theme"], bool)
+        self.assertEqual(cfg["lang"], "ru_RU.UTF-8")
 
 
 @unittest.skipIf(main is None, "needs the GTK bindings main.py imports")

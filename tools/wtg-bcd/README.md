@@ -113,7 +113,7 @@ itself checks, deploy for real into a file and boot that:
 ```sh
 truncate -s 15G disk.img
 sudo losetup -P --find --show disk.img          # /dev/loopN
-sudo bash <the script windows_togo_logic.py generates> <windows.iso> /dev/loopN
+python3 -c 'import windows_togo_logic as W; W.write_windows_togo("windows.iso", "/dev/loopN", print, lambda *_: None, lambda: False, 1, lambda *_: True)'
 sudo losetup -d /dev/loopN
 qemu-img create -f qcow2 -b disk.img -F raw run.qcow2   # keep disk.img pristine
 ```
