@@ -6,6 +6,7 @@ Shipping with one of them stale has happened before.
 import os
 import re
 import unittest
+import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -40,6 +41,12 @@ class Version(unittest.TestCase):
             with self.subTest(readme=name):
                 badge = find(r"badge/release-v([\d.]+)--stable", name)
                 self.assertEqual(badge, self.version)
+
+    def test_metainfo_latest_release_agrees(self):
+        tree = ET.parse(os.path.join(ROOT, "io.github.Advnirr.Lufux.metainfo.xml"))
+        release = tree.find("./releases/release")
+        self.assertIsNotNone(release)
+        self.assertEqual(release.attrib.get("version"), self.version)
 
 
 if __name__ == "__main__":

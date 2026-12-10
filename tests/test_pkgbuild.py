@@ -29,8 +29,16 @@ class Pkgbuild(unittest.TestCase):
                     self.assertEqual(hashlib.sha256(f.read()).hexdigest(), expected)
 
     def test_every_module_is_packaged(self):
-        modules = {os.path.basename(p) for p in glob.glob(os.path.join(ROOT, "*_logic.py"))}
-        self.assertEqual(modules - set(self.sources), set())
+        expected = {
+            os.path.basename(p)
+            for p in glob.glob(os.path.join(ROOT, "*.py"))
+        }
+        expected |= {
+            os.path.relpath(p, ROOT)
+            for p in glob.glob(os.path.join(ROOT, "po", "*.po"))
+        }
+        expected.add("packaging/install.sh")
+        self.assertEqual(expected - set(self.sources), set())
 
 
 if __name__ == "__main__":
