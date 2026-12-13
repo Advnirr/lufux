@@ -12,12 +12,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Install gettext
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gettext
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gettext parted fdisk python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 \
+            xvfb xauth dbus-daemon pkexec
       - name: Check translations
         run: |
           for po in po/*.po; do
             msgfmt --check -o /dev/null "$po"
           done
-      - name: Run tests
-        run: python3 -m unittest discover -s tests -v
+      - name: Run tests under Xvfb
+        env:
+          GDK_BACKEND: x11
+          GTK_A11Y: none
+        run: |
+          dbus-run-session -- xvfb-run -a /usr/bin/python3 - <<'PY'
+          import unittest
+
+          suite = unittest.defaultTestLoader.discover('tests')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.skipped or not result.testsRun:
+              raise SystemExit(1)
+          PY
