@@ -1,5 +1,5 @@
 Name:           lufux
-Version:        1.4.2
+Version:        1.5.0
 Release:        1%{?dist}
 Summary:        Create bootable USB drives, including Windows To Go
 License:        GPL-3.0-or-later
@@ -44,5 +44,8 @@ sh packaging/install.sh %{buildroot}
 %{_datadir}/icons/hicolor/scalable/apps/io.github.Advnirr.Lufux.svg
 
 %changelog
+* Sun Dec 13 2026 Mikhail Mlhcnn <mikhail@advnirr.org> - 1.5.0-1
+- Improve drive safety checks and Windows To Go writes on slow USB drives
+- Fix write time estimates and add a German translation
 * Sat Oct 31 2026 Mikhail Mlhcnn <mikhail@advnirr.org> - 1.4.2-1
 - Safer writing: re-verify the target drive before erasing, fast cancellation

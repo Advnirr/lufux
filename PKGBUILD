@@ -1,5 +1,5 @@
 pkgname=lufux-git
-pkgver=1.4.2
+pkgver=1.5.0
 pkgrel=1
 pkgdesc="Create bootable USB drives on Linux, including Windows To Go"
 arch=('any')
@@ -11,7 +11,7 @@ makedepends=('gettext')
 provides=('lufux')
 conflicts=('lufux')
 source=('main.py' 'i18n.py' 'windows_logic.py' 'windows_togo_logic.py' 'bcd_logic.py' 'speed_logic.py' 'universal_logic.py' 'deps_logic.py' 'iso_logic.py' 'udisks_logic.py' 'io.github.Advnirr.Lufux.desktop' 'io.github.Advnirr.Lufux.metainfo.xml' 'lufux.svg')
-sha256sums=('5ebf0ef73ee22dd77475b630c9eff5966c9d3d8f1e56fce2d0202f44a9d4ec6f'
+sha256sums=('dc035b924ecc08db3d8b64a410ff27429c730cb31bb86117bea8855615b9172f'
             'f2f928cb756387fbd4873ac65f6773e369009944e8217dd8afd485a373e5b974'
             'efac92b95397904d686aa7ce9bcf2aa6c45dc6a27e13942dd01486b37c26a09b'
             '98a030c03533ba0eb2e47876ae8a93aec1cb2e71ce98e3f7c00d7462f6900172'
@@ -22,7 +22,7 @@ sha256sums=('5ebf0ef73ee22dd77475b630c9eff5966c9d3d8f1e56fce2d0202f44a9d4ec6f'
             '10a0e394a9bf295183d20ba6b533a327faa8f7e78e6d98ad0f8c92996b878471'
             '52513eb5b56a8793720eb45ac5c932e33d9774f0a52b89bdb3f0648a1c7a419b'
             'ff789307ddc3fc782a201da2e5628b6cd6418d38f7d31f8cb06dfb7d38cefd99'
-            'fc83237a84ab6a988e57f5df10b0289f566c0ed4663a1a1dbab3ad8feefcdfa8'
+            '4281b3f76890c62c1e9935c2d882ca74aa07fce2f54010a03340769ad9edc915'
             '706e7d7c0ea396617b8cb9f15890cb616ceafab98237d7296c5b3c6aaba3fb2e')
 
 package() {

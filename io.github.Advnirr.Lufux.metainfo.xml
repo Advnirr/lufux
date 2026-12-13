@@ -66,6 +66,11 @@
   </supports>
 
   <releases>
+    <release version="1.5.0" date="2026-12-13">
+      <description>
+        <p>Improved drive safety checks, Windows To Go support on slow USB drives and write time estimates. Added a German translation.</p>
+      </description>
+    </release>
     <release version="1.4.2" date="2026-10-31">
       <description>
         <p>Safer writing: the chosen drive is checked again before it is erased, and stopping is fast.</p>
