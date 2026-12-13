@@ -238,7 +238,7 @@ from deps_logic import (can_run_install_cmd, check_dependencies, find_cmd,
                         get_distro_info, get_install_cmd, missing_packages)
 from iso_logic import identify, iso_kind, volume_label, windows_name
 
-APP_VERSION = "1.4.2"
+APP_VERSION = "1.5.0"
 GITHUB_URL = "https://github.com/Advnirr/lufux"
 WEB_URL = "https://advnirr.org/"
 
