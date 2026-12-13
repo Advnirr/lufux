@@ -8,6 +8,7 @@ import importlib.util
 import os
 import sys
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -166,16 +167,18 @@ class PkexecArgv(unittest.TestCase):
 
 
 @unittest.skipIf(main is None, "GTK is not installed")
-class Unwritten(unittest.TestCase):
-    def test_dirty_and_writeback_are_added_up(self):
-        import tempfile
-        with tempfile.NamedTemporaryFile("w", suffix=".meminfo") as f:
-            f.write("MemFree: 100 kB\nDirty: 4096 kB\nWriteback: 1024 kB\nWritebackTmp: 7 kB\n")
-            f.flush()
-            self.assertEqual(main.unwritten_bytes(f.name), 5 << 20)
-
-    def test_an_unreadable_file_is_zero(self):
-        self.assertEqual(main.unwritten_bytes("/nonexistent"), 0)
+class Stopping(unittest.TestCase):
+    def test_elapsed_until_worker_exits(self):
+        win = mock.Mock(is_flashing=False)
+        with mock.patch.object(main.time, "monotonic", return_value=170.9):
+            self.assertTrue(main.LufuxWindow.show_stopping(win, 100))
+        win.flash_progress.set_text.assert_called_once_with(
+            main.T["stopping_elapsed"].format(elapsed="1:10"))
+        main.LufuxWindow.update_flash_progress(win, 0.4, "stale")
+        win.flash_progress.set_text.assert_called_once()
+        win.worker.is_alive.return_value = False
+        self.assertFalse(main.LufuxWindow.show_stopping(win, 100))
+        self.assertIsNone(win._stopping_timer_id)
 
 
 if __name__ == "__main__":

@@ -11,10 +11,10 @@ makedepends=('gettext')
 provides=('lufux')
 conflicts=('lufux')
 source=('main.py' 'i18n.py' 'windows_logic.py' 'windows_togo_logic.py' 'bcd_logic.py' 'speed_logic.py' 'universal_logic.py' 'deps_logic.py' 'iso_logic.py' 'udisks_logic.py' 'io.github.Advnirr.Lufux.desktop' 'io.github.Advnirr.Lufux.metainfo.xml' 'lufux.svg')
-sha256sums=('ecea3ffc0dbd600aa5468adb249b16003e982a8910770316f0f06d43fb260d39'
+sha256sums=('5ebf0ef73ee22dd77475b630c9eff5966c9d3d8f1e56fce2d0202f44a9d4ec6f'
             'f2f928cb756387fbd4873ac65f6773e369009944e8217dd8afd485a373e5b974'
             'efac92b95397904d686aa7ce9bcf2aa6c45dc6a27e13942dd01486b37c26a09b'
-            'b5a30553fb764d63560103af875d259c6cc1afbc62ae755d0f724f5915e0a0a6'
+            '2b34449fbbf1f1e7c26209f4b9005361b4dc92874b56ed3617130d9742ad49b8'
             'ad3a9a1197c74e997fceb663a2d5d53247a83d923cd5766ccf4212699e69302a'
             'd3d103f67935891f34d1738b64035ec9cfc6a74d62237cd59ffa257866049179'
             'b95cff5e00a3f7a87b57ab11d48b7140dc8e84ba0285cd064d2e7dca4f263485'

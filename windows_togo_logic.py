@@ -20,6 +20,15 @@ from udisks_logic import (BASIC_DATA, BLOCK, FILESYSTEM, NO_OPTIONS, PARTITION, 
                           unmount, unmount_all)
 from windows_logic import SYNC_EVERY, Stopped, find_wim_image
 
+# Random writes dominate Windows startup even on drives with good sequential throughput.
+WTG_MIN_SEQ_MBPS = 15.0
+WTG_MIN_RAND_IOPS = 100
+
+
+def slow_drive(seq, iops):
+    return seq < WTG_MIN_SEQ_MBPS or iops < WTG_MIN_RAND_IOPS
+
+
 def get_locale_dict():
     return {
         "prep": _("Preparing drive..."),
@@ -41,7 +50,9 @@ FD_PREFIX = "/proc/self/fd/"
 
 # wimlib.h
 EXTRACT_FLAG_NTFS = 1
+MSG_EXTRACT_FILE_STRUCTURE = 3
 MSG_EXTRACT_STREAMS = 4
+MSG_EXTRACT_METADATA = 6
 STATUS_ABORT = 1
 ERR_ABORTED_BY_PROGRESS = 76
 PROGRESS_FUNC = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
@@ -145,7 +156,7 @@ def _wim_error(lib, code):
     return lib.wimlib_get_error_string(code).decode(errors="replace")
 
 
-def _apply(image, index, fd, progress, stopped):
+def _apply(image, index, fd, progress, stopped, slow):
     """wimlib apply onto the NTFS behind fd, in this process."""
     lib = _wimlib()
     wim = ctypes.c_void_p()
@@ -153,24 +164,32 @@ def _apply(image, index, fd, progress, stopped):
     if code:
         raise OSError(_wim_error(lib, code))
 
-    synced = [0]
+    sync_every = (4 << 20) if slow else SYNC_EVERY
+    synced = 0
+    last_sync = time.monotonic()
     failed = []
 
     def report(msg, info, _ctx):
+        nonlocal synced, last_sync
         if stopped():
             return STATUS_ABORT
+        if msg not in (MSG_EXTRACT_FILE_STRUCTURE, MSG_EXTRACT_STREAMS, MSG_EXTRACT_METADATA):
+            return 0
+        e = _Extract.from_address(info)
+        # NTFS directory creation dirties pages before the stream counter moves.
+        due = slow and time.monotonic() - last_sync >= 2
+        if due or (msg == MSG_EXTRACT_STREAMS and e.completed_bytes - synced >= sync_every):
+            try:
+                os.fdatasync(fd)
+            except OSError as err:
+                failed.append(err)
+                return STATUS_ABORT
+            if stopped():
+                return STATUS_ABORT
+            last_sync = time.monotonic()
+            if msg == MSG_EXTRACT_STREAMS:
+                synced = e.completed_bytes
         if msg == MSG_EXTRACT_STREAMS:
-            e = _Extract.from_address(info)
-            # wimlib writes through the page cache: unchecked, gigabytes wait
-            # there, the bar runs ahead and a cancel takes half an hour.
-            # This runs on wimlib's own thread, so it waits for the drive.
-            if e.completed_bytes - synced[0] >= SYNC_EVERY:
-                try:
-                    os.fdatasync(fd)
-                except OSError as err:
-                    failed.append(err)
-                    return STATUS_ABORT
-                synced[0] = e.completed_bytes
             progress(e.completed_bytes, max(e.total_bytes, 1))
         return 0
 
@@ -378,16 +397,20 @@ def write_windows_togo(iso, dev, status, progress, stopped, img_index, ask_speed
             finally:
                 os.close(fd)
 
+            if stopped():
+                raise Stopped
             status(T["apply"])
             fd = _open_win_partition(conn, win)
             try:
                 sector = struct.unpack("i", fcntl.ioctl(fd, BLKSSZGET, b"\0" * 4))[0]
                 set_ntfs_start(fd, info["Offset"] // sector)
-                _apply(image, index, fd, progress, stopped)
+                _apply(image, index, fd, progress, stopped, slow=bool(speed and slow_drive(*speed)))
                 os.fsync(fd)
             finally:
                 os.close(fd)
 
+            if stopped():
+                raise Stopped
             status(T["boot"])
             mnt = mount(conn, esp)
             try:

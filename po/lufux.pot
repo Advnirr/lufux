@@ -233,7 +233,7 @@ msgstr ""
 
 #: main.py
 #, python-brace-format
-msgid "Stopping: {mb} MB left to write"
+msgid "Stopping · {elapsed} elapsed · Keep the drive connected"
 msgstr ""
 
 #: main.py

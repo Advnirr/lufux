@@ -121,6 +121,38 @@ class LoadConfig(unittest.TestCase):
 
 
 @unittest.skipIf(main is None, "needs the GTK bindings main.py imports")
+class WriteProgress(unittest.TestCase):
+    def test_eta_excludes_setup_and_resets_on_restart(self):
+        win = mock.Mock(is_flashing=True)
+        labels = []
+
+        def write(iso, dev, status, progress, stopped):
+            status("Apply")
+            for now, done in [(100, 0), (200, 4096), (210, 8192), (220, 2004096),
+                              (221, 100), (225, 4000100)]:
+                clock.return_value = now
+                progress(done, 402004096)
+                labels.append(idle.call_args.args[2])
+            status("Verify")
+            clock.return_value = 240
+            progress(5000000, 402004096)
+            labels.append(idle.call_args.args[2])
+            return True
+
+        with mock.patch.object(main, "drive_identity", return_value="id"), \
+                mock.patch.object(main, "time") as timer, \
+                mock.patch.object(main.GLib, "idle_add") as idle:
+            clock = timer.monotonic
+            clock.return_value = 1
+            main.LufuxWindow.udisks_worker(win, write, "iso", "dev", "id")
+        self.assertEqual(labels[:3], ["Apply"] * 3)
+        self.assertEqual(labels[3], main.T["speed_eta"].format(pct=0, speed="0.1", eta="1:06:40"))
+        self.assertEqual(labels[4], "Apply")
+        self.assertEqual(labels[5], main.T["speed_eta"].format(pct=0, speed="1.0", eta="6:38"))
+        self.assertEqual(labels[6], "Verify")
+
+
+@unittest.skipIf(main is None, "needs the GTK bindings main.py imports")
 class FormatSize(unittest.TestCase):
     def test_gibibytes_above_a_gibibyte(self):
         self.assertEqual(main.fmt_size(16 * GIB), "16.0 GiB")

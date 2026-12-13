@@ -23,13 +23,6 @@ LANGUAGE_OPTIONS = (
     ("de_DE.UTF-8", "Deutsch"),
 )
 
-# What a drive has to manage before Windows To Go is worth deploying onto it.
-# The random figure is the one that decides: a stick doing 8 MB/s sequentially
-# and a few dozen 4 KiB writes a second produced a system that spent 3.5 hours
-# on its first boot and reported a 5 842 183 ms average disk response.
-WTG_MIN_SEQ_MBPS = 15.0
-WTG_MIN_RAND_IOPS = 100
-
 # The ESP the Windows To Go script carves out (1 MiB gap + 512 MiB), plus what
 # NTFS spends on its own metadata, plus the room Windows wants left over: it
 # still has OOBE to finish after the apply. Deploying is measured in hours, so
@@ -178,16 +171,6 @@ def fmt_size(size):
     return f"{size / 1024 ** 2:.0f} MiB"
 
 
-def unwritten_bytes(meminfo="/proc/meminfo"):
-    """Data the kernel still has to write out, all drives together."""
-    try:
-        with open(meminfo, encoding="ascii") as f:
-            return sum(int(line.split()[1]) for line in f
-                       if line.startswith(("Dirty:", "Writeback:"))) * 1024
-    except (OSError, ValueError, IndexError):
-        return 0
-
-
 def load_config():
     try:
         with open(CONFIG_FILE, "r", encoding="utf-8") as f:
@@ -247,7 +230,7 @@ gi.require_version('Adw', '1')
 from gi.repository import Gtk, Adw, GLib, Gio, Gdk
 
 from windows_logic import find_wim_image, write_windows
-from windows_togo_logic import write_windows_togo
+from windows_togo_logic import WTG_MIN_SEQ_MBPS, WTG_MIN_RAND_IOPS, slow_drive, write_windows_togo
 from universal_logic import write_image
 from udisks_logic import (PortalPath, can_format, device_size, drive_identity, is_canceled,
                           is_portal_path, list_drives, mounted_iso)
@@ -313,7 +296,7 @@ def get_locale_dict():
         "interrupt_yes": _("Yes, interrupt"),
         "err_interrupted": _("Interrupted by user"),
         "stopping": _("Stopping the flashing process..."),
-        "stopping_left": _("Stopping: {mb} MB left to write"),
+        "stopping_elapsed": _("Stopping · {elapsed} elapsed · Keep the drive connected"),
         "stopping_wait": _("Lufux can close once stopping is over. Otherwise the image stays mounted."),
         "btn_restart": _("Restart"),
         "btn_close_app": _("Close Program"),
@@ -1112,17 +1095,17 @@ class LufuxWindow(Adw.ApplicationWindow):
         if self.speed_answer is not None:
             self.speed_answer.put("abort")
         self.append_log(T["stopping"])
-        # a slow drive takes minutes to take what is already in the cache
         if self._stopping_timer_id is None:
-            self._stopping_timer_id = GLib.timeout_add_seconds(1, self.show_stopping)
+            started = time.monotonic()
+            if self.show_stopping(started):
+                self._stopping_timer_id = GLib.timeout_add_seconds(1, self.show_stopping, started)
 
-    def show_stopping(self):
-        if not self.worker or not self.worker.is_alive():
+    def show_stopping(self, started):
+        if self.is_flashing or not self.worker or not self.worker.is_alive():
             self._stopping_timer_id = None
             return False
-        left = unwritten_bytes() >> 20
-        if left:
-            self.flash_progress.set_text(T["stopping_left"].format(mb=left))
+        minutes, seconds = divmod(int(time.monotonic() - started), 60)
+        self.flash_progress.set_text(T["stopping_elapsed"].format(elapsed=f"{minutes}:{seconds:02d}"))
         return True
 
     def show_interrupted_error(self):
@@ -1139,6 +1122,9 @@ class LufuxWindow(Adw.ApplicationWindow):
         return False
 
     def restart_wizard(self):
+        if self._stopping_timer_id is not None:
+            GLib.source_remove(self._stopping_timer_id)
+            self._stopping_timer_id = None
         self.current_step = 0
         self.update_flash_progress(0.0)
         self.flash_progress.set_visible(True)
@@ -1366,10 +1352,9 @@ class LufuxWindow(Adw.ApplicationWindow):
 
     def udisks_worker(self, write, iso, dev, confirmed_ident, *args, **kwargs):
         """Run a writer that goes through udisks, in this process."""
-        started = [time.monotonic()]
-        last_emit = [0.0]
-        last_done = [0]
-        phase = [None]
+        baseline = None
+        last_emit = last_done = 0
+        phase = None
         if confirmed_ident is None or drive_identity(dev) != confirmed_ident:
             self.is_flashing = False
             msg = T["drive_changed"].format(dev=dev)
@@ -1378,31 +1363,43 @@ class LufuxWindow(Adw.ApplicationWindow):
             return
 
         def status(msg):
-            started[0] = time.monotonic()
-            last_emit[0] = 0.0
-            last_done[0] = 0
-            phase[0] = msg
+            nonlocal baseline, last_emit, last_done, phase
+            baseline = None
+            last_emit = last_done = 0
+            phase = msg
             GLib.idle_add(self.update_flash_progress, 0.0, msg)
             GLib.idle_add(self.append_log, f"[*] {msg}")
 
         def progress(done, total):
+            nonlocal baseline, last_emit, last_done
             if total <= 0 or not self.is_flashing:
                 return
             done = max(0, min(done, total))
             now = time.monotonic()
-            if done < last_done[0]:
-                started[0] = now
-            last_done[0] = done
-            if done < total and now - last_emit[0] < 0.1:
+            if done < last_done:
+                baseline = None
+                last_emit = 0
+            # WIM setup can take minutes before the first stream is written.
+            if baseline is None and done:
+                baseline = (now, done)
+            last_done = done
+            if done < total and now - last_emit < 0.1:
                 return
-            last_emit[0] = now
-            elapsed = now - started[0]
-            label = phase[0]
-            if elapsed >= 1 and done:
-                speed = done / elapsed
-                eta = max(0, int((total - done) / speed))
-                label = T["speed_eta"].format(pct=done * 100 // total, speed=f"{speed / 1e6:.1f}",
-                                              eta=f"{eta // 60}:{eta % 60:02d}")
+            last_emit = now
+            label = phase
+            if baseline is not None:
+                elapsed = now - baseline[0]
+                written = done - baseline[1]
+                if elapsed >= 2 and written >= 1024 ** 2:
+                    speed = written / elapsed
+                    eta = int((total - done) / speed)
+                    minutes, seconds = divmod(eta, 60)
+                    duration = f"{minutes}:{seconds:02d}"
+                    if minutes >= 60:
+                        duration = f"{minutes // 60}:{minutes % 60:02d}:{seconds:02d}"
+                    label = T["speed_eta"].format(pct=done * 100 // total,
+                                                  speed=f"{speed / 1e6:.1f}" if speed >= 50000 else "<0.1",
+                                                  eta=duration)
             GLib.idle_add(self.update_flash_progress, done / total, label)
 
         try:
@@ -1467,7 +1464,7 @@ class LufuxWindow(Adw.ApplicationWindow):
         if not self.is_flashing:
             return False
         numbers = {"seq": f"{seq:.1f}", "iops": f"{iops:.0f}"}
-        if seq >= WTG_MIN_SEQ_MBPS and iops >= WTG_MIN_RAND_IOPS:
+        if not slow_drive(seq, iops):
             self.append_log("[*] " + T["speed_ok"].format(**numbers))
             self.answer_speedtest("continue")
             return False
@@ -1568,6 +1565,9 @@ class LufuxWindow(Adw.ApplicationWindow):
         return False
 
     def update_flash_progress(self, fraction, label=None):
+        # A queued progress event can arrive after the interrupt response.
+        if label is not None and not self.is_flashing:
+            return False
         self.flash_progress.set_fraction(fraction)
         # None restores the built-in percentage text
         self.flash_progress.set_text(label)

@@ -242,8 +242,8 @@ msgstr "Schreibvorgang wird gestoppt..."
 
 #: main.py
 #, python-brace-format
-msgid "Stopping: {mb} MB left to write"
-msgstr "Wird gestoppt: noch {mb} MB zu schreiben"
+msgid "Stopping · {elapsed} elapsed · Keep the drive connected"
+msgstr "Stoppen · {elapsed} vergangen · Laufwerk nicht trennen"
 
 #: main.py
 msgid ""

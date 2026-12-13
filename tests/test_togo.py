@@ -3,6 +3,7 @@ import os
 import struct
 import sys
 import tempfile
+import threading
 import unittest
 from contextlib import nullcontext
 from unittest import mock
@@ -81,6 +82,43 @@ class InstallBoot(unittest.TestCase):
                     self.assertEqual(f.read(), payload)
                 with open(os.path.join(esp, "EFI", "Microsoft", "Boot", "BCD"), "rb") as f:
                     self.assertEqual(f.read(), b"BCD-STORE")
+
+
+class ApplyBuffering(unittest.TestCase):
+    def test_slow_drive_thresholds(self):
+        self.assertTrue(G.slow_drive(16.1, 1))
+        self.assertTrue(G.slow_drive(14, 200))
+        self.assertFalse(G.slow_drive(15, 100))
+
+    def test_sync_on_metadata_and_streams_and_cancel_during_flush(self):
+        for slow in (True, False):
+            with self.subTest(slow=slow), mock.patch.object(G, "_wimlib") as lib, \
+                    mock.patch.object(G.os, "fdatasync") as sync, mock.patch.object(G, "time") as clock:
+                clock.monotonic.return_value = 0
+                wim = lib.return_value
+                wim.wimlib_open_wim.return_value = 0
+
+                def extract(*args):
+                    report = wim.wimlib_register_progress_function.call_args.args[1]
+                    info = G._Extract(total_bytes=128 << 20)
+                    ptr = G.ctypes.addressof(info)
+                    clock.monotonic.return_value = 3
+                    self.assertEqual(report(G.MSG_EXTRACT_FILE_STRUCTURE, ptr, None), 0)
+                    self.assertEqual(sync.call_count, int(slow))
+                    info.completed_bytes = 4 << 20
+                    self.assertEqual(report(G.MSG_EXTRACT_STREAMS, ptr, None), 0)
+                    self.assertEqual(sync.call_count, 2 * int(slow))
+                    sync.reset_mock()
+                    sync.side_effect = lambda fd: stopped.set()
+                    info.completed_bytes = 68 << 20
+                    self.assertEqual(report(G.MSG_EXTRACT_STREAMS, ptr, None), G.STATUS_ABORT)
+                    sync.assert_called_once_with(42)
+                    return G.ERR_ABORTED_BY_PROGRESS
+
+                wim.wimlib_extract_image.side_effect = extract
+                stopped = threading.Event()
+                with self.assertRaises(G.Stopped):
+                    G._apply("test.wim", 1, 42, mock.Mock(), stopped.is_set, slow)
 
 
 class Preflight(unittest.TestCase):

@@ -239,8 +239,8 @@ msgstr "Остановка процесса записи..."
 
 #: main.py
 #, python-brace-format
-msgid "Stopping: {mb} MB left to write"
-msgstr "Остановка: осталось записать {mb} МБ"
+msgid "Stopping · {elapsed} elapsed · Keep the drive connected"
+msgstr "Остановка · прошло {elapsed} · Не отключай накопитель"
 
 #: main.py
 msgid ""
