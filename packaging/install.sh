@@ -1,19 +1,33 @@
 #!/bin/sh
-# Copies lufux into DESTDIR. Every package but the Flatpak is built with it.
+# Copies lufux into DESTDIR (under PREFIX, default /usr).
 # Needs msgfmt (gettext) for the translations.
 set -eu
+umask 022
 
-src=$(dirname "$(dirname "$(readlink -f "$0")")")
-share="${1:?usage: install.sh DESTDIR}/usr/share"
+root="${1:?usage: install.sh DESTDIR [SRCDIR]}"
+root="${root%/}"
+prefix="${PREFIX:-/usr}"
+prefix="${prefix%/}"
+src="${2:-${SRCDIR:-$(dirname "$(dirname "$(readlink -f "$0")")")}}"
+share="$root$prefix/share"
+bin="$root$prefix/bin"
 
-install -Dm755 "$src/main.py" "$share/lufux/main.py"
+install -Dm644 "$src/main.py" "$share/lufux/main.py"
 for module in "$src"/*_logic.py "$src/i18n.py"; do
     install -Dm644 "$module" "$share/lufux/${module##*/}"
 done
+install -d "$bin"
+cat > "$bin/lufux" <<EOF
+#!/bin/sh
+exec /usr/bin/python3 $prefix/share/lufux/main.py "\$@"
+EOF
+chmod 0755 "$bin/lufux"
+
 for po in "$src"/po/*.po; do
     lang=$(basename "$po" .po)
     install -d "$share/locale/$lang/LC_MESSAGES"
     msgfmt --check -o "$share/locale/$lang/LC_MESSAGES/lufux.mo" "$po"
+    chmod 0644 "$share/locale/$lang/LC_MESSAGES/lufux.mo"
 done
 install -Dm644 "$src/io.github.Advnirr.Lufux.desktop" \
     "$share/applications/io.github.Advnirr.Lufux.desktop"

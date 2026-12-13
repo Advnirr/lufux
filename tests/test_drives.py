@@ -3,10 +3,12 @@
 Both guard against the same outcome from different directions: the wrong disk
 being wiped, and the wrong program being run with the rights to wipe it.
 """
+import ast
 import importlib.util
 import os
 import sys
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -21,7 +23,9 @@ except (ImportError, ValueError):  # GTK is not installed
 
 def display_available():
     try:
-        return main is not None and main.Gtk.init_check()
+        return (main is not None
+                and main.Gtk.init_check()
+                and main.Gdk.Display.get_default() is not None)
     except Exception:  # noqa: BLE001
         return False
 
@@ -121,21 +125,60 @@ class PkexecArgv(unittest.TestCase):
     def test_nothing_hands_pkexec_a_bare_program_name(self):
         with open(os.path.join(ROOT, "main.py"), encoding="utf-8") as f:
             source = f.read()
-        self.assertNotRegex(source, r"resolve_bin\('pkexec'\),\s*'")
+        tree = ast.parse(source)
+
+        def is_trusted_bin(node, arg=None):
+            if not (isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == "trusted_bin"
+                    and len(node.args) == 1):
+                return False
+            if arg is None:
+                return True
+            return isinstance(node.args[0], ast.Constant) and node.args[0].value == arg
+
+        pkexec_fn = next(
+            (n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "pkexec_argv"),
+            None,
+        )
+        self.assertIsNotNone(pkexec_fn)
+        returns = [n.value for n in ast.walk(pkexec_fn) if isinstance(n, ast.Return)]
+        self.assertEqual(len(returns), 1)
+        ret = returns[0]
+        self.assertIsInstance(ret, ast.List)
+        self.assertGreaterEqual(len(ret.elts), 2)
+        self.assertTrue(is_trusted_bin(ret.elts[0], "pkexec"))
+        self.assertTrue(is_trusted_bin(ret.elts[1]))
+
+        # no other place in main.py constructs a pkexec argv list directly
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                if node.func.id == "resolve_bin" and node.args:
+                    arg = node.args[0]
+                    if isinstance(arg, ast.Constant):
+                        self.assertNotEqual(arg.value, "pkexec")
+            if isinstance(node, (ast.List, ast.Tuple)) and len(node.elts) >= 2:
+                first = node.elts[0]
+                if isinstance(first, ast.Constant) and first.value == "pkexec":
+                    self.fail("bare pkexec command list in main.py")
+                if is_trusted_bin(first, "pkexec"):
+                    self.assertTrue(is_trusted_bin(node.elts[1]))
 
 
 
 @unittest.skipIf(main is None, "GTK is not installed")
-class Unwritten(unittest.TestCase):
-    def test_dirty_and_writeback_are_added_up(self):
-        import tempfile
-        with tempfile.NamedTemporaryFile("w", suffix=".meminfo") as f:
-            f.write("MemFree: 100 kB\nDirty: 4096 kB\nWriteback: 1024 kB\nWritebackTmp: 7 kB\n")
-            f.flush()
-            self.assertEqual(main.unwritten_bytes(f.name), 5 << 20)
-
-    def test_an_unreadable_file_is_zero(self):
-        self.assertEqual(main.unwritten_bytes("/nonexistent"), 0)
+class Stopping(unittest.TestCase):
+    def test_elapsed_until_worker_exits(self):
+        win = mock.Mock(is_flashing=False)
+        with mock.patch.object(main.time, "monotonic", return_value=170.9):
+            self.assertTrue(main.LufuxWindow.show_stopping(win, 100))
+        win.flash_progress.set_text.assert_called_once_with(
+            main.T["stopping_elapsed"].format(elapsed="1:10"))
+        main.LufuxWindow.update_flash_progress(win, 0.4, "stale")
+        win.flash_progress.set_text.assert_called_once()
+        win.worker.is_alive.return_value = False
+        self.assertFalse(main.LufuxWindow.show_stopping(win, 100))
+        self.assertIsNone(win._stopping_timer_id)
 
 
 if __name__ == "__main__":

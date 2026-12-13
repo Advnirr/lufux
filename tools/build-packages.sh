@@ -5,17 +5,32 @@ set -eu
 
 root=$(dirname "$(dirname "$(readlink -f "$0")")")
 version=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' "$root/main.py")
+: "${version:?failed to read APP_VERSION}"
+deb_ver=$(sed -n 's/^Version: //p' "$root/packaging/deb/control")
+rpm_ver=$(sed -n 's/^Version:[[:space:]]*//p' "$root/packaging/lufux.spec")
+if [ "$deb_ver" != "$version" ] || [ "$rpm_ver" != "$version" ]; then
+    echo "version mismatch: main.py=$version deb=$deb_ver rpm=$rpm_ver" >&2
+    exit 1
+fi
 dist="$root/dist"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 mkdir -p "$dist"
 
 build_deb() {
     stage="$work/deb"
     sh "$root/packaging/install.sh" "$stage"
     install -Dm644 "$root/packaging/deb/copyright" "$stage/usr/share/doc/lufux/copyright"
-    install -Dm644 "$root/packaging/deb/control" "$stage/DEBIAN/control"
-    echo "Installed-Size: $(du -sk --exclude=DEBIAN "$stage" | cut -f1)" >> "$stage/DEBIAN/control"
+    install -d "$stage/DEBIAN"
+    size=$(du -sk --exclude=DEBIAN "$stage" | cut -f1)
+    awk -v size="$size" '
+        !inserted && /^Description:/ { print "Installed-Size: " size; inserted = 1 }
+        { print }
+        END { if (!inserted) print "Installed-Size: " size }
+    ' "$root/packaging/deb/control" > "$stage/DEBIAN/control"
+    chmod 0644 "$stage/DEBIAN/control"
     dpkg-deb --root-owner-group --build "$stage" "$dist/lufux_${version}_all.deb"
 }
 

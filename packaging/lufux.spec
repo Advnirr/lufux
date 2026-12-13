@@ -16,13 +16,14 @@ Requires:       wimlib-utils
 Requires:       dosfstools
 Requires:       ntfsprogs
 Requires:       udisks2
+Requires:       hicolor-icon-theme
 Suggests:       grub2-tools
 Suggests:       grub2-pc-modules
 
 %description
-A GTK4/libadwaita tool that writes ISOHybrid images with dd, builds Windows
-installation media (GPT/FAT32 for UEFI, MBR/NTFS for Legacy BIOS) and installs
-Windows To Go onto a USB drive.
+A GTK4/libadwaita tool that writes ISOHybrid images directly through UDisks2
+with optional verification, builds Windows installation media (GPT/FAT32 for
+UEFI, MBR/NTFS for Legacy BIOS) and installs Windows To Go onto a USB drive.
 
 %prep
 %autosetup -n lufux-%{version}-stable
@@ -36,7 +37,12 @@ sh packaging/install.sh %{buildroot}
 %files -f lufux.lang
 %license LICENSE
 %doc README.md
+%{_bindir}/lufux
 %{_datadir}/lufux/
 %{_datadir}/applications/io.github.Advnirr.Lufux.desktop
 %{_datadir}/metainfo/io.github.Advnirr.Lufux.metainfo.xml
 %{_datadir}/icons/hicolor/scalable/apps/io.github.Advnirr.Lufux.svg
+
+%changelog
+* Sat Oct 31 2026 Mikhail Mlhcnn <mikhail@advnirr.org> - 1.4.2-1
+- Safer writing: re-verify the target drive before erasing, fast cancellation

@@ -5,6 +5,7 @@ shell string; these tests are what keeps a package name from becoming one.
 """
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -63,11 +64,13 @@ class InstallCommand(unittest.TestCase):
 
 class RequiredCommands(unittest.TestCase):
     def test_every_required_command_is_packaged_on_every_distro(self):
+        required = {"wimlib-imagex", "grub-mkimage", "mkfs.vfat", "mkfs.ntfs"}
         with mock.patch.object(D, "_have_cmd", return_value=False):
-            missing = D.check_dependencies(bios_boot=True)
+            required |= set(D.check_dependencies(bios_boot=False))
+            required |= set(D.check_dependencies(bios_boot=True))
         for base, packages in D.PKG_MAP.items():
             with self.subTest(base=base):
-                self.assertEqual([cmd for cmd in missing if cmd not in packages], [])
+                self.assertEqual([cmd for cmd in sorted(required) if cmd not in packages], [])
 
     def test_gpt_media_and_windows_to_go_need_only_wimlib(self):
         with mock.patch.object(D, "_have_cmd", return_value=False):
@@ -86,6 +89,73 @@ class RequiredCommands(unittest.TestCase):
              mock.patch.object(D.os, "access", lambda path, mode: path == "/sbin/parted"):
             self.assertTrue(D._have_cmd("parted"))
             self.assertFalse(D._have_cmd("rsync"))
+
+    def test_find_cmd_rejects_directories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_dir = os.path.join(tmp, "wimlib-imagex")
+            os.mkdir(fake_dir)
+            with mock.patch.object(D.shutil, "which", return_value=fake_dir), \
+                 mock.patch.object(D, "SEARCH_DIRS", (tmp,)):
+                self.assertIsNone(D.find_cmd("wimlib-imagex"))
+
+
+class DistroAndPackages(unittest.TestCase):
+    def distro_from(self, content, flatpak=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            os_rel = os.path.join(tmp, "os-release")
+            with open(os_rel, "w", encoding="utf-8") as f:
+                f.write(content)
+            with mock.patch.object(D, "_os_release_paths", return_value=(os_rel,)), \
+                 mock.patch.object(D, "in_flatpak", return_value=flatpak):
+                return D.get_distro_info()
+
+    def test_id_wins_over_id_like_regardless_of_order(self):
+        self.assertEqual(
+            self.distro_from("ID_LIKE=ubuntu\nID=arch\nPRETTY_NAME=\"Arch\"\n"),
+            ("arch", "Arch"),
+        )
+        self.assertEqual(
+            self.distro_from("ID_LIKE=debian\nID=customlinux\nPRETTY_NAME=\"Custom\"\n"),
+            ("debian", "Custom"),
+        )
+
+    def test_single_quoted_values_are_stripped(self):
+        self.assertEqual(
+            self.distro_from("ID='fedora'\nPRETTY_NAME='Fedora 42'\n"),
+            ("fedora", "Fedora 42"),
+        )
+
+    def test_flatpak_reads_host_os_release_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            host_rel = os.path.join(tmp, "host-os-release")
+            sandbox_rel = os.path.join(tmp, "sandbox-os-release")
+            with open(host_rel, "w", encoding="utf-8") as f:
+                f.write('ID=arch\nPRETTY_NAME="Host Arch"\n')
+            with open(sandbox_rel, "w", encoding="utf-8") as f:
+                f.write('ID=debian\nPRETTY_NAME="Flatpak Runtime"\n')
+            with mock.patch.object(D, "in_flatpak", return_value=True):
+                self.assertEqual(D._os_release_paths()[0], "/run/host/os-release")
+            with mock.patch.object(D, "in_flatpak", return_value=True), \
+                 mock.patch.object(D, "_os_release_paths", return_value=(host_rel, sandbox_rel)):
+                self.assertEqual(D.get_distro_info(), ("arch", "Host Arch"))
+
+    def test_missing_packages(self):
+        self.assertEqual(D.missing_packages(["mkfs.ntfs", "grub-mkimage"], base="debian"),
+                         ["grub-common", "grub-pc-bin", "ntfs-3g"])
+        self.assertEqual(D.missing_packages(["mkfs.vfat"], base="unknown"), [])
+        self.assertEqual(D.missing_packages(["unknown-cmd"], base="arch"), [])
+
+    def test_can_run_install_cmd_false_in_flatpak(self):
+        cmd = [["pkexec", "pacman", "-S", "--noconfirm", "wimlib"]]
+        with mock.patch.object(D, "in_flatpak", return_value=True), \
+             mock.patch.object(D, "find_cmd", return_value="/usr/bin/fake"):
+            self.assertFalse(D.can_run_install_cmd(cmd))
+        with mock.patch.object(D, "in_flatpak", return_value=False), \
+             mock.patch.object(D, "find_cmd", return_value="/usr/bin/fake"):
+            self.assertTrue(D.can_run_install_cmd(cmd))
+        with mock.patch.object(D, "in_flatpak", return_value=False), \
+             mock.patch.object(D, "find_cmd", return_value=None):
+            self.assertFalse(D.can_run_install_cmd(cmd))
 
 
 class BiosGrub(unittest.TestCase):
@@ -110,6 +180,22 @@ class BiosGrub(unittest.TestCase):
         with mock.patch.object(D, "_have_cmd", lambda name: name == "grub-mkimage"), \
              mock.patch.object(D.os.path, "isfile", return_value=True):
             self.assertEqual(D.check_dependencies(bios_boot=True), [])
+
+    def test_find_grub_bios_dir_requires_boot_img_and_all_four_modules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in D.GRUB_BIOS_FILES:
+                open(os.path.join(tmp, name), "wb").close()
+            with mock.patch.object(D, "GRUB_BIOS_DIRS", (tmp,)):
+                self.assertEqual(D.find_grub_bios_dir(), tmp)
+            for name in D.GRUB_BIOS_FILES:
+                with self.subTest(missing=name):
+                    path = os.path.join(tmp, name)
+                    os.remove(path)
+                    try:
+                        with mock.patch.object(D, "GRUB_BIOS_DIRS", (tmp,)):
+                            self.assertIsNone(D.find_grub_bios_dir())
+                    finally:
+                        open(path, "wb").close()
 
 
 if __name__ == "__main__":

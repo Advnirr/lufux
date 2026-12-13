@@ -5,6 +5,7 @@ be caught before the drive is wiped rather than at the end of the apply.
 """
 import importlib.util
 import os
+from pathlib import Path
 import sys
 import tempfile
 import unittest
@@ -90,6 +91,65 @@ class ParseWimInfo(unittest.TestCase):
     def test_nothing_readable_yields_nothing(self):
         self.assertEqual(main.parse_wim_info(""), [])
         self.assertEqual(main.parse_wim_info("Total Bytes: 123\n"), [])
+
+    def test_image_without_name_does_not_corrupt_previous_edition(self):
+        info = (
+            "Index: 1\nName: Windows 11 Pro\nTotal Bytes: 10000\n"
+            "Index: 2\nTotal Bytes: 20000\n"
+        )
+        self.assertEqual(main.parse_wim_info(info), [
+            (1, "Windows 11 Pro", 10000),
+            (2, "Image 2", 20000),
+        ])
+
+    def test_hard_link_bytes_above_total_clamps_to_zero(self):
+        info = "Index: 1\nName: Weird\nTotal Bytes: 500\nHard Link Bytes: 900\n"
+        self.assertEqual(main.parse_wim_info(info), [(1, "Weird", 0)])
+
+
+@unittest.skipIf(main is None, "needs the GTK bindings main.py imports")
+class LoadConfig(unittest.TestCase):
+    def test_bool_theme_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_file = Path(tmp) / "config.json"
+            cfg_file.write_text('{"theme": true, "lang": "ru_RU.UTF-8"}', encoding="utf-8")
+            with mock.patch.object(main, "CONFIG_FILE", cfg_file):
+                cfg = main.load_config()
+        self.assertEqual(cfg["theme"], main.DEFAULT_CONFIG["theme"])
+        self.assertNotIsInstance(cfg["theme"], bool)
+        self.assertEqual(cfg["lang"], "ru_RU.UTF-8")
+
+
+@unittest.skipIf(main is None, "needs the GTK bindings main.py imports")
+class WriteProgress(unittest.TestCase):
+    def test_eta_excludes_setup_and_resets_on_restart(self):
+        win = mock.Mock(is_flashing=True)
+        labels = []
+
+        def write(iso, dev, status, progress, stopped):
+            status("Apply")
+            for now, done in [(100, 0), (200, 4096), (210, 8192), (220, 2004096),
+                              (221, 100), (225, 4000100)]:
+                clock.return_value = now
+                progress(done, 402004096)
+                labels.append(idle.call_args.args[2])
+            status("Verify")
+            clock.return_value = 240
+            progress(5000000, 402004096)
+            labels.append(idle.call_args.args[2])
+            return True
+
+        with mock.patch.object(main, "drive_identity", return_value="id"), \
+                mock.patch.object(main, "time") as timer, \
+                mock.patch.object(main.GLib, "idle_add") as idle:
+            clock = timer.monotonic
+            clock.return_value = 1
+            main.LufuxWindow.udisks_worker(win, write, "iso", "dev", "id")
+        self.assertEqual(labels[:3], ["Apply"] * 3)
+        self.assertEqual(labels[3], main.T["speed_eta"].format(pct=0, speed="0.1", eta="1:06:40"))
+        self.assertEqual(labels[4], "Apply")
+        self.assertEqual(labels[5], main.T["speed_eta"].format(pct=0, speed="1.0", eta="6:38"))
+        self.assertEqual(labels[6], "Verify")
 
 
 @unittest.skipIf(main is None, "needs the GTK bindings main.py imports")
