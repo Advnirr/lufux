@@ -90,7 +90,7 @@ class ApplyBuffering(unittest.TestCase):
         self.assertTrue(G.slow_drive(14, 200))
         self.assertFalse(G.slow_drive(15, 100))
 
-    def test_sync_on_metadata_and_streams_and_cancel_during_flush(self):
+    def test_only_stream_bytes_trigger_flush_and_cancel_is_honored(self):
         for slow in (True, False):
             with self.subTest(slow=slow), mock.patch.object(G, "_wimlib") as lib, \
                     mock.patch.object(G.os, "fdatasync") as sync, mock.patch.object(G, "time") as clock:
@@ -102,12 +102,15 @@ class ApplyBuffering(unittest.TestCase):
                     report = wim.wimlib_register_progress_function.call_args.args[1]
                     info = G._Extract(total_bytes=128 << 20)
                     ptr = G.ctypes.addressof(info)
-                    clock.monotonic.return_value = 3
-                    self.assertEqual(report(G.MSG_EXTRACT_FILE_STRUCTURE, ptr, None), 0)
-                    self.assertEqual(sync.call_count, int(slow))
+                    # WIMLIB_PROGRESS_MSG_EXTRACT_FILE_STRUCTURE may last minutes.
+                    clock.monotonic.return_value = 120
+                    self.assertEqual(report(3, ptr, None), 0)
+                    info.completed_bytes = 348
+                    self.assertEqual(report(G.MSG_EXTRACT_STREAMS, ptr, None), 0)
+                    sync.assert_not_called()
                     info.completed_bytes = 4 << 20
                     self.assertEqual(report(G.MSG_EXTRACT_STREAMS, ptr, None), 0)
-                    self.assertEqual(sync.call_count, 2 * int(slow))
+                    self.assertEqual(sync.call_count, int(slow))
                     sync.reset_mock()
                     sync.side_effect = lambda fd: stopped.set()
                     info.completed_bytes = 68 << 20

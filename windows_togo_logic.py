@@ -50,9 +50,7 @@ FD_PREFIX = "/proc/self/fd/"
 
 # wimlib.h
 EXTRACT_FLAG_NTFS = 1
-MSG_EXTRACT_FILE_STRUCTURE = 3
 MSG_EXTRACT_STREAMS = 4
-MSG_EXTRACT_METADATA = 6
 STATUS_ABORT = 1
 ERR_ABORTED_BY_PROGRESS = 76
 PROGRESS_FUNC = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
@@ -166,19 +164,18 @@ def _apply(image, index, fd, progress, stopped, slow):
 
     sync_every = (4 << 20) if slow else SYNC_EVERY
     synced = 0
-    last_sync = time.monotonic()
     failed = []
 
     def report(msg, info, _ctx):
-        nonlocal synced, last_sync
+        nonlocal synced
         if stopped():
             return STATUS_ABORT
-        if msg not in (MSG_EXTRACT_FILE_STRUCTURE, MSG_EXTRACT_STREAMS, MSG_EXTRACT_METADATA):
+        # Flushing while NTFS creates directories forces repeated metadata writes
+        # before any file data is extracted. Batch by stream bytes instead.
+        if msg != MSG_EXTRACT_STREAMS:
             return 0
         e = _Extract.from_address(info)
-        # NTFS directory creation dirties pages before the stream counter moves.
-        due = slow and time.monotonic() - last_sync >= 2
-        if due or (msg == MSG_EXTRACT_STREAMS and e.completed_bytes - synced >= sync_every):
+        if e.completed_bytes - synced >= sync_every:
             try:
                 os.fdatasync(fd)
             except OSError as err:
@@ -186,11 +183,8 @@ def _apply(image, index, fd, progress, stopped, slow):
                 return STATUS_ABORT
             if stopped():
                 return STATUS_ABORT
-            last_sync = time.monotonic()
-            if msg == MSG_EXTRACT_STREAMS:
-                synced = e.completed_bytes
-        if msg == MSG_EXTRACT_STREAMS:
-            progress(e.completed_bytes, max(e.total_bytes, 1))
+            synced = e.completed_bytes
+        progress(e.completed_bytes, max(e.total_bytes, 1))
         return 0
 
     callback = PROGRESS_FUNC(report)
@@ -404,7 +398,7 @@ def write_windows_togo(iso, dev, status, progress, stopped, img_index, ask_speed
             try:
                 sector = struct.unpack("i", fcntl.ioctl(fd, BLKSSZGET, b"\0" * 4))[0]
                 set_ntfs_start(fd, info["Offset"] // sector)
-                _apply(image, index, fd, progress, stopped, slow=bool(speed and slow_drive(*speed)))
+                _apply(image, index, fd, progress, stopped, slow=speed is not None and slow_drive(*speed))
                 os.fsync(fd)
             finally:
                 os.close(fd)
